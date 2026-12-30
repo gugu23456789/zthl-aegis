@@ -163,6 +163,8 @@ def main(argv=None):
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--out-dir", default="")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--repeat", type=int, default=0,
+                   help="采样轮次（0=按挡位：smoke 1 / quick|full 3）；多轮取分位中位并记 spread_cv")
     a = p.parse_args(argv)
     if a.smoke:
         mode = "smoke"
@@ -173,19 +175,25 @@ def main(argv=None):
     else:
         mode = "quick"
         state_sizes, payloads, ops = [128 * 1024], [64], 20
-    scenarios = []
-    for sb in state_sizes:
-        print("[bench-gate] read s=%d" % sb, file=sys.stderr)
-        scenarios.append(run_read(sb, ops))
-        for pb in payloads:
-            print("[bench-gate] set-nested s=%d p=%d" % (sb, pb), file=sys.stderr)
-            scenarios.append(run_set_nested(sb, pb, ops))
-            print("[bench-gate] update-gate-data s=%d p=%d" % (sb, pb), file=sys.stderr)
-            scenarios.append(run_update_gate_data(sb, pb, ops))
+    def _collect():
+        rows = []
+        for sb in state_sizes:
+            print("[bench-gate] read s=%d" % sb, file=sys.stderr)
+            rows.append(run_read(sb, ops))
+            for pb in payloads:
+                print("[bench-gate] set-nested s=%d p=%d" % (sb, pb), file=sys.stderr)
+                rows.append(run_set_nested(sb, pb, ops))
+                print("[bench-gate] update-gate-data s=%d p=%d" % (sb, pb), file=sys.stderr)
+                rows.append(run_update_gate_data(sb, pb, ops))
+        return rows
+
+    repeat = C.repeat_of(mode, a.repeat)
+    scenarios = C.median_rows(C.collect_rounds(_collect, repeat))
     result = {
         "ok": all(s["ok"] for s in scenarios),
         "mode": mode,
-        "config": {"state_sizes": state_sizes, "payload_sizes": payloads, "ops": ops},
+        "config": {"state_sizes": state_sizes, "payload_sizes": payloads, "ops": ops,
+                   "repeat": repeat},
         "scenarios": scenarios,
     }
     result["markdown"] = _markdown(result)

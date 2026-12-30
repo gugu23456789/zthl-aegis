@@ -66,7 +66,8 @@ class TestValidateManifest:
     def test_write_plugin_with_undo_pass(self):
         with patch.dict("gk_plugin_manifest.MANIFESTS",
                         {"w": {"id": "w", "write": True, "undo": "pkg.mod:revert",
-                               "disabled": False, "intercept": ()}}):
+                               "disabled": False, "intercept": (),
+                               "scores": {"quality": 3, "security": 3, "eval": 3}}}):
             out = gpm.validate_manifest("w")
         assert out["ok"] is True
 
@@ -159,6 +160,7 @@ class TestDshEcosystemAdapter:
                 "disabled": False,
                 "write": True,
                 "undo": "dsh_tool_fs:revert",
+                "scores": {"quality": 3, "security": 3, "eval": 3},
             }}):
             assert gpm.validate_manifest("dsh-tool-fs")["ok"] is True
             assert gpm.check_capability("dsh-tool-fs", "read")["ok"] is True
@@ -198,6 +200,7 @@ class TestNpmSupplyChainPin:
             "disabled": False,
             "write": False,
             "undo": None,
+            "scores": {"quality": 3, "security": 3, "eval": 3},
         },
     }
 
@@ -224,6 +227,7 @@ class TestNpmSupplyChainPin:
                 "url": "pip:zthl-x | dev:${ZTHL_BASHPY_DIR}",
                 "isolate": False, "intercept": ("probe",),
                 "config": {}, "disabled": False, "write": False, "undo": None,
+                "scores": {"quality": 3, "security": 3, "eval": 3},
             }}):
             out = gpm.validate_manifest("pip-only-plugin")
         assert out["ok"] is True
@@ -256,6 +260,7 @@ class TestNpmSupplyChainPin:
                 "isolate": False, "intercept": ("probe",),
                 "config": {"integrity": "sha512-abc123"},
                 "disabled": False, "write": False, "undo": None,
+                "scores": {"quality": 3, "security": 3, "eval": 3},
             }}):
             out = gpm.validate_manifest("multi")
         assert out["ok"] is True

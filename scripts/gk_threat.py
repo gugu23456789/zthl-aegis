@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -56,6 +57,92 @@ LEVELS = ("normal", "suspicious", "quarantined")
 SINGLE_LINE = "GATEKEEPER: request rejected."
 BYPASS_ENV = "GK_THREAT_BYPASS"
 _ANON = "__anon__"
+
+
+# ── 台账/注册表签名（2026-11-18，RED-ROUTE）──────────────────────────────────
+# 病象：per-sid 台账与诱饵注册表都是普通 JSON/JSONL，任何能写文件的人都能伪造
+#   「3 行 canary_hit 隔离任意 sid」或「换 owner / 冻结旋转门」。
+# 修法：写侧 HMAC-SHA256 签名；读侧有钥时**只认有效签名**（无签名/坏签名 = 不计入）。
+# 钥来源（专用钥，**不复用审计/上下文签名钥**）：
+#   `GK_THREAT_HMAC_KEY` > `GATEKEEPER_HMAC_KEY` > `.keys/threat_hmac.key`。
+# 无钥 ⟹ 退回无签名模式（开源兼容）；`gk_canary install` 会创建专用钥。
+_SIGN_KEY_NAME = "threat_hmac.key"
+
+
+def _sign_key_path() -> Path:
+    """专用 HMAC 钥文件路径（`.keys/threat_hmac.key`）。"""
+    return SKILL_DIR / ".keys" / _SIGN_KEY_NAME
+
+
+def _key_candidates() -> list[bytes]:
+    """候选签名钥：环境变量优先，其次专用钥文件（不读审计/上下文私钥）。"""
+    out: list[bytes] = []
+    for name in ("GK_THREAT_HMAC_KEY", "GATEKEEPER_HMAC_KEY"):
+        v = (os.environ.get(name) or "").strip()
+        if v and v.encode("utf-8") not in out:
+            out.append(v.encode("utf-8"))
+    p = _sign_key_path()
+    try:
+        if p.is_file():
+            b = p.read_bytes().strip()
+            if b and b not in out:
+                out.append(b)
+    except OSError:
+        pass
+    return out
+
+
+def ensure_signing_key() -> str:
+    """确保**专用** HMAC 钥存在（只在安装/轮转时调用，不在读路径自动生成）。
+
+    返回钥来源（路径或 `env`）；无法创建 ⟹ `""`（调用方按无签名模式降级）。
+    """
+    if _key_candidates():
+        return "env" if (os.environ.get("GK_THREAT_HMAC_KEY")
+                         or os.environ.get("GATEKEEPER_HMAC_KEY")) else str(_sign_key_path())
+    p = _sign_key_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(os.urandom(32).hex().encode() + b"\n")
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass
+        return str(p)
+    except OSError:
+        return ""
+
+
+def has_signing_key() -> bool:
+    """当前进程是否具备签名能力（有 env 钥或专用钥文件）。"""
+    return bool(_key_candidates())
+
+
+def _canonical(obj, exclude=("sig",)) -> bytes:
+    """规范化待签字节：键序/空白无关，排除签名自身字段。"""
+    body = {k: v for k, v in dict(obj or {}).items() if k not in exclude}
+    return json.dumps(body, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str).encode("utf-8")
+
+
+def sign_payload(obj, exclude=("sig",)) -> str:
+    """HMAC-SHA256 签名；无钥 ⟹ `""`（调用方按无签名模式处理）。"""
+    keys = _key_candidates()
+    if not keys:
+        return ""
+    return hmac.new(keys[0], _canonical(obj, exclude), hashlib.sha256).hexdigest()
+
+
+def verify_payload(obj, sig, exclude=("sig",), keys=None) -> bool:
+    """验签：任一候选钥匹配即可（支持钥轮换）；无钥/无签名 ⟹ False。"""
+    ks = _key_candidates() if keys is None else keys
+    if not ks or not sig:
+        return False
+    raw = _canonical(obj, exclude)
+    for k in ks:
+        if hmac.compare_digest(str(sig), hmac.new(k, raw, hashlib.sha256).hexdigest()):
+            return True
+    return False
 
 
 def _int_env(name: str, default: int, minimum: int = 1) -> int:
@@ -128,6 +215,9 @@ def record(sid: str, kind: str, detail: str = "", target: str = "",
            "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
            "sid": _clip(sid, 120), "kind": _clip(kind, 60),
            "detail": _clip(detail), "target": _clip(target)}
+    sig = sign_payload(rec)          # 有钥 ⟹ 每条事件带签（防伪造 3 行隔离）
+    if sig:
+        rec["sig"] = sig
     p = ledger_path(sid, state)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -171,6 +261,7 @@ def events(sid: str, state: str | None = None, window: int | None = None,
     win = window_s() if window is None else int(window)
     lo = now - max(1, win)
     out = []
+    keys = _key_candidates()
     text = _read_tail(ledger_path(sid, state))
     for ln in text.splitlines():
         ln = ln.strip()
@@ -180,6 +271,11 @@ def events(sid: str, state: str | None = None, window: int | None = None,
             rec = json.loads(ln)
             ts = float(rec.get("ts"))
         except (ValueError, TypeError, AttributeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        # 有钥 ⟹ 只认有效签名；无签名/坏签名 = 伪造行不计入（防「3 行隔离任意 sid」）。
+        if keys and not verify_payload(rec, rec.get("sig"), keys=keys):
             continue
         # `ts` 落盘时 round(…,3) 会**上取整**（实测：刚写的记录因 ts > now 被自己漏数），
         # 故上界放宽 1e-3：保证「刚 record 完立刻 check」计数正确（下界保持严格）。
@@ -208,6 +304,7 @@ def events_all(state: str | None = None, window: int | None = None,
                        if re.match(r"^[0-9a-f]{16}\.jsonl$", p.name[len(prefix):]))
     except OSError:
         return out
+    keys = _key_candidates()
     for p in files:
         text = _read_tail(p)          # 跨 sid 聚合也只读各文件尾部（有界）
         for ln in text.splitlines():
@@ -219,6 +316,10 @@ def events_all(state: str | None = None, window: int | None = None,
                 ts = float(rec.get("ts"))
             except (ValueError, TypeError, AttributeError):
                 continue
+            if not isinstance(rec, dict):
+                continue
+            if keys and not verify_payload(rec, rec.get("sig"), keys=keys):
+                continue            # 有钥 ⟹ 伪造行不进 monitor 信号面
             if lo <= ts <= now + 1e-3:
                 out.append(rec)
     out.sort(key=lambda r: float(r.get("ts") or 0))

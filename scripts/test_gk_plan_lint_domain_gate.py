@@ -13,6 +13,7 @@
   · `declared_domain_no_finding` 零回归：已声明域 → 不产该 finding
   · `foreign_repo_missing_domain_is_medium` 对照：跨仓仍走原 medium（不误升 high）
 """
+import json
 import sys
 from pathlib import Path
 
@@ -50,3 +51,74 @@ def test_declared_domain_no_finding():
 def test_foreign_repo_missing_domain_is_medium():
     fs = _domain_findings(_doc("other-repo", "false"))
     assert fs and fs[0][1] == "medium", fs
+
+
+# ── PW-13 域路由预演（`ECC-CF5656FAAD53`）红先臂 ─────────────────────────────
+#   缺陷：`check_dispatch_readiness` 的路由预演调 `rc.resolve_state(skill_dir=repo)` 时
+#   **未传计划声明的 `state_domain`** ⟹ 1b 域解析步不触发（`domain=""`）⟹ cwd/state 不在
+#   目标域时 `source=current` ⟹ 任何声明 `state_domain` 的计划**恒 medium**（实测把真实计划
+#   挡在 PW-SN 外）。修法：把 `domain=dom` 透传给路由中枢（保住「域 state 缺失 ⟹ 仍 medium」）。
+_DOM = "skill.2026-12-27-fixture-domain"
+_PLAN_BODY = "正文仅描述既有实现。"   # task 同文 ⟹ 语料可证，隔离 ① 下发门的 novel_phrase 面
+
+
+def _plan_with_domain(repo, domain=None, name="plan.md"):
+    lines = ["<!-- META", "phases: R-X", "target_repo: skill", "project_type: skill"]
+    if domain:
+        lines.append("state_domain: %s" % domain)
+    lines += ["-->", "# x", "", _PLAN_BODY]
+    p = Path(repo) / name
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(p)
+
+
+def _iso_env(monkeypatch):
+    """隔离宿主 env：显式 state / 指针 / 计划覆盖一律清掉，域路由开关置 1。"""
+    for k in ("STATE_FILE", "STATE_FILE_EXPLICIT", "PLAN_POINTER", "GK_CMD_TARGET_PLAN",
+              "GK_SESSION_ID", "GK_PLAN_FILE", "GATEKEEPER_STATE_ROOTS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GK_STATE_DOMAIN_ROUTE", "1")
+
+
+def _dispatch_findings(plan, repo):
+    fs = []
+    PL.check_dispatch_readiness(plan, str(repo), fs, task=_PLAN_BODY)
+    return fs
+
+
+def _route_findings(fs):
+    """状态域路由预演那一条（与 ① 下发门 finding 区分开）。"""
+    return [f for f in fs if f[0] == PL.CHECK_PW_DISPATCH and "状态域路由预演" in f[2]]
+
+
+def test_domain_state_present_is_clean(tmp_path, monkeypatch):
+    """臂 a：域化 state 存在 + 计划声明同一域 ⟹ 无 PW-DISPATCH 域路由 finding。
+
+    HEAD 必红：未传 domain ⟹ 1b 不触发 ⟹ source=current ⟹ 恒 medium。
+    """
+    _iso_env(monkeypatch)
+    (Path(tmp_path) / (".gatekeeper.state." + _DOM)).write_text(
+        json.dumps({"r_phase": "R-X", "stage": "STAGE_0", "gate_data": {}}), encoding="utf-8")
+    plan = _plan_with_domain(tmp_path, _DOM)
+    fs = _dispatch_findings(plan, tmp_path)
+    assert _route_findings(fs) == [], fs
+
+
+def test_domain_state_missing_is_medium(tmp_path, monkeypatch):
+    """臂 b：声明域但域 state 不存在 ⟹ 仍 medium（fail-closed，不放宽成恒绿），
+    detail 须同时带 `state_domain` 与 `source`。"""
+    _iso_env(monkeypatch)
+    plan = _plan_with_domain(tmp_path, _DOM)
+    fs = _dispatch_findings(plan, tmp_path)
+    rs = _route_findings(fs)
+    assert rs and all(lv == "medium" for _, lv, _ in rs), fs
+    detail = rs[0][2]
+    assert _DOM in detail and "state_domain" in detail and "source=" in detail, detail
+
+
+def test_no_declared_domain_no_route_finding(tmp_path, monkeypatch):
+    """臂 c：计划无 `state_domain` ⟹ 不产生 PW-DISPATCH finding（零回归）。"""
+    _iso_env(monkeypatch)
+    plan = _plan_with_domain(tmp_path, None)
+    fs = _dispatch_findings(plan, tmp_path)
+    assert [f for f in fs if f[0] == PL.CHECK_PW_DISPATCH] == [], fs

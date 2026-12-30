@@ -1,0 +1,70 @@
+{
+  "schema": "gk-project-review-dataset/1",
+  "name": "seed-2026-gradient",
+  "version": "1.0.0",
+  "status": "frozen",
+  "frozen_at": "2026-11-26",
+  "purpose": "静态审查的梯度校准集：fixture 从空仓到成熟项目；anchors 为真实评审样本，只做锚点，不训练。",
+  "fixtures": [
+    {
+      "id": "L0-empty",
+      "level": 0,
+      "expected_band": "未达线",
+      "expected_range": [5, 20],
+      "evidence": "空仓：无 README / 无测试 / 无许可证"
+    },
+    {
+      "id": "L1-readme",
+      "level": 1,
+      "expected_band": "未达线",
+      "expected_range": [12, 28],
+      "evidence": "仅 README：有安装/使用/架构，但无许可证、无测试"
+    },
+    {
+      "id": "L2-basic",
+      "level": 2,
+      "expected_band": "未达线",
+      "expected_range": [22, 40],
+      "evidence": "README + LICENSE + 测试 + CI + 安装入口"
+    },
+    {
+      "id": "L3-community",
+      "level": 3,
+      "expected_band": "未达线",
+      "expected_range": [40, 56],
+      "evidence": "+ 架构文档 / 社区文件 / 发布说明 / 示例"
+    },
+    {
+      "id": "L4-ecosystem",
+      "level": 4,
+      "expected_band": "接近未达",
+      "expected_range": [58, 72],
+      "evidence": "+ 体量（scripts/schemas/references）/ 生态 / benchmark"
+    },
+    {
+      "id": "L5-influence",
+      "level": 5,
+      "expected_band": "基础线",
+      "expected_range": [66, 80],
+      "evidence": "+ 外部指标（stars/forks/contributors/age/releases）"
+    }
+  ],
+  "anchors": [
+    {"id": "zthl-v0111", "kind": "real", "expected_band": "基础线", "human_score": null,
+     "note": "v0.11.1 静态 69.94；评审的 v0.9.1 人类 39；版本不同，不作同口径预测"},
+    {"id": "ref-kubeedge", "kind": "reference", "human_score": 94.0, "selected": true},
+    {"id": "ref-ultrarag", "kind": "reference", "human_score": 90.0, "selected": true},
+    {"id": "ref-dataflow", "kind": "reference", "human_score": 87.5, "selected": true},
+    {"id": "ref-staffdeck", "kind": "reference", "human_score": 86.0, "selected": true},
+    {"id": "ref-skillnet", "kind": "reference", "human_score": 77.0, "selected": true},
+    {"id": "ref-datamind", "kind": "reference", "human_score": 66.5, "selected": true},
+    {"id": "ref-mulimgviewer", "kind": "reference", "human_score": 67.5, "selected": true},
+    {"id": "ref-agentos", "kind": "reference", "human_score": 80.0, "selected": false},
+    {"id": "ref-pero", "kind": "reference", "human_score": 73.0, "selected": false},
+    {"id": "ref-cyberguard", "kind": "reference", "human_score": 68.0, "selected": false},
+    {"id": "ref-morphz", "kind": "reference", "human_score": 67.5, "selected": false},
+    {"id": "ref-skysheep", "kind": "reference", "human_score": 66.0, "selected": false},
+    {"id": "ref-zthl-v091", "kind": "reference", "human_score": 39.0, "selected": false}
+  ],
+  "note": "fixtures 是合成梯度，expected_band 是**静态机制标定带**，不是人类评审带；人类带只用于 anchors。anchors 只做标定，不作为训练标签。静态机制在合成夹具上最高到基础线；重点线/头部由真实锚点标定，静态分不预测人类分。"
+}

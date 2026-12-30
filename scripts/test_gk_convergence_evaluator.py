@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Infra-2 红先臂：收敛评估器（质询轮次循环**早停编排层**）。
 
-正本：`references/convergence-evaluator.md`（本次 Infra-2 建，**禁放 docs/plans**）。
+正本：`references/review-defense.md`（本次 Infra-2 建，**禁放 docs/plans**）。
 架构（用户 2026-10-05 裁定 = **A 薄编排复用**）：本模块**只编排** —— r̂/N* 一律调
 `gk_convergence_estimator`（数学核**单源**；禁第二实现）。
 早停判据（用户 2026-10-05 裁定 = **参数化**）：`r̂ ≥ r_min 连续 K 轮`；`r_min`/`K` 走 env
@@ -26,7 +26,7 @@ import gk_convergence_estimator as E  # noqa: E402
 
 PLAN = "/p/docs/plans/x-plan.md"
 LONG_PLAN = "docs/plans/2026-09-14-convergence-evaluator-subplan.md"
-REF = SCRIPT_DIR.parent / "references" / "convergence-evaluator.md"
+REF = SCRIPT_DIR.parent / "references" / "review-defense.md"
 
 
 def _state(tmp_path):
@@ -245,7 +245,7 @@ def test_reference_doc_exists_and_covers_key_terms():
 def test_estimator_docstring_points_to_reference():
     """estimator 的『单一事实源』不得再指 docs/plans（须指 references/ 正本）。"""
     src = (SCRIPT_DIR / "gk_convergence_estimator.py").read_text(encoding="utf-8")
-    assert "references/convergence-evaluator.md" in src, "estimator 未指向新正本"
+    assert "references/review-defense.md" in src, "estimator 未指向新正本"
 
 
 def test_cli_precheck_loop_branch_forwards():

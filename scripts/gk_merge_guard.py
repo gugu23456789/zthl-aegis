@@ -270,8 +270,15 @@ def _simulate_merge(repo: str, base: str, ours_rev: str, theirs_rev: str, path: 
         po.write_text(o, encoding="utf-8")
         pb.write_text(b or "", encoding="utf-8")
         pt.write_text(t, encoding="utf-8")
+        # 2026-12-21（P1）：sanitize 调用方 GIT_* 环境 + 显式 cwd=repo。
+        #   病象：pytest 进程若继承 `GIT_DIR=(NULL)`，裸 `git merge-file` 报
+        #   `fatal: not a git repository: (NULL)` ⟹ 被误判为“双向冲突”而假 BLOCK。
+        _env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         r = subprocess.run(["git", "merge-file", "-p", str(po), str(pb), str(pt)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, cwd=repo, env=_env)
+    if r.returncode and not (r.stdout or "").strip():
+        # 执行失败（非普通冲突）⟹ 带 stderr 出诊断，避免把“跑不起来”静默当成冲突
+        return (r.stderr or "").strip(), True
     conflicted = r.returncode > 0 or "<<<<<<<" in (r.stdout or "")
     return r.stdout, conflicted
 
@@ -434,6 +441,9 @@ def check(repo: str, source: str, target: str = "",
     if facts:
         out["reasons"].append({"code": "FACTS_REBUILD_REQUIRED", "files": facts,
                                "next": _NEXT["FACTS_REBUILD_REQUIRED"]})
+    _sdk = _sdk_contract_issues(repo)
+    if _sdk:
+        return block("SDK_CONTRACT_DRIFT", detail="; ".join(_sdk)[:300])
     out.update({"ok": True,
                 "decision": "WARN" if (equivalent_only or facts or deleted
                                         or any(r["code"] == "MERGE_SIM_ASYMMETRY"
@@ -512,6 +522,22 @@ def check_staged_merge(repo: str, target: str = "HEAD",
         out["reasons"].append({"code": "STAGED_DELETIONS_ALLOWED", "count": len(dels),
                                "detail": "已显式 --allow-index-deletions"})
     return out
+
+
+def _sdk_contract_issues(repo):
+    """S4 契约门（2026-12-22）：`gk-sdk/1` 漂移即 BLOCK 合并。
+
+    只读：`gk_sdk_schema.check()` 仅读文件/样例，不写 state、不跑子进程。
+    模块缺失（公开导出面）⟹ 跳过，不制造假红。
+    """
+    try:
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(repo, "scripts"))
+        import gk_sdk_schema as _S
+        out = _S.check()
+    except Exception:  # noqa: BLE001
+        return None
+    return None if out.get("ok") else (out.get("issues") or ["unknown"])
 
 
 def main(argv=None) -> int:

@@ -1,0 +1,1302 @@
+{
+  "capabilities": {
+    "data": {
+      "features": {
+        "error_codes": [
+          "INVALID_REQUEST",
+          "UNKNOWN_VERB",
+          "STATE_UNAVAILABLE",
+          "GATE_REQUIRED",
+          "TIMEOUT",
+          "RESOURCE_LIMIT",
+          "INTERNAL"
+        ],
+        "tiers": [
+          "evaluate",
+          "propose",
+          "read"
+        ]
+      },
+      "log": {
+        "enabled": true,
+        "level": "digest",
+        "path": "<state>.sdk-log.jsonl"
+      },
+      "schema_version": "gk-sdk/1",
+      "verbs": [
+        "capabilities",
+        "chain.plan",
+        "evidence.get",
+        "finding.list",
+        "key.rotate.propose",
+        "paper.review.machine_checks",
+        "paper.venue.signals",
+        "plan.lint",
+        "portfolio.hedge",
+        "project.review.calibrate",
+        "project.review.score",
+        "release.preflight",
+        "repo_index.check",
+        "review.aggregate",
+        "state.get",
+        "test.gate.budget",
+        "test.gate.run",
+        "test.gate.status",
+        "xplat.audit"
+      ]
+    },
+    "error": null,
+    "evidence_id": "108f9aabe92deae2",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "capabilities"
+  },
+  "evidence.get": {
+    "data": {
+      "matches": 1,
+      "record": {
+        "caller": "<caller>",
+        "error": null,
+        "evidence_id": "eeeeeeeeeeeeeeee",
+        "latency_ms": 0.0,
+        "ok": true,
+        "request_digest": "0123456789abcdef",
+        "request_id": "freeze",
+        "request_shape": {
+          "path": "str:15"
+        },
+        "sdk_version": "gk-sdk/1",
+        "tier": "read",
+        "ts": "1970-01-01T00:00:00+00:00",
+        "ts_epoch": 0.0,
+        "verb": "state.get"
+      }
+    },
+    "error": null,
+    "evidence_id": "eeeeeeeeeeeeeeee",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "evidence.get"
+  },
+  "chain.plan": {
+    "data": {
+      "result": {
+        "chain": "demo",
+        "dry_run": true,
+        "executed": 0,
+        "failed_step": null,
+        "ok": true,
+        "plan": [],
+        "steps": [],
+        "total": 0
+      }
+    },
+    "error": null,
+    "evidence_id": "6effffd4137d8c21",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "propose",
+    "verb": "chain.plan"
+  },
+  "finding.list": {
+    "data": {
+      "findings": []
+    },
+    "error": null,
+    "evidence_id": "94705c91a90628bb",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "finding.list"
+  },
+  "paper.review.machine_checks": {
+    "data": {
+      "checks": {
+        "citation_story": {
+          "issues": [
+            {
+              "fix": "提供 LaTeX 源（含 refs.bib）",
+              "gap": "无 tex 源，引用链机检无法执行",
+              "severity": "high",
+              "why": "无法验证故事框架是否被文献支撑"
+            }
+          ],
+          "score": 0.0
+        },
+        "reference_freshness": {
+          "issues": [
+            {
+              "fix": "补 refs.bib（目标期刊近几期 + 近两年工作）",
+              "gap": "无 refs.bib：参考文献时效/目标期刊无法机检",
+              "severity": "high",
+              "why": "期刊审稿人要求引用链可核查且覆盖近几期"
+            }
+          ],
+          "score": 0.0
+        },
+        "scenario_entry": {
+          "issues": [
+            {
+              "fix": "提供含 \\section{Introduction} 的 tex",
+              "gap": "未找到引言章节，无法验证入口例子",
+              "severity": "high",
+              "why": "审稿人从引言判断是否熟悉问题"
+            }
+          ],
+          "score": 0.0
+        },
+        "standard_backing": {
+          "issues": [
+            {
+              "fix": "提供含 \\section{Introduction} 的 tex",
+              "gap": "未找到引言章节，无法验证标准草案背书",
+              "severity": "high",
+              "why": "入口情景必须由真实标准草案背书"
+            }
+          ],
+          "score": 0.0
+        }
+      }
+    },
+    "error": null,
+    "evidence_id": "e7aa111cd8adf176",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "paper.review.machine_checks"
+  },
+  "paper.venue.signals": {
+    "data": {
+      "venues": {
+        "venue_14": [
+          {
+            "age_days": 0,
+            "axis": "artifact",
+            "id": "venue_14-system-artifact",
+            "status": "confirmed"
+          },
+          {
+            "age_days": 0,
+            "axis": "method",
+            "id": "venue_14-measurement-method",
+            "status": "confirmed"
+          },
+          {
+            "age_days": 0,
+            "axis": "topic",
+            "id": "venue_14-governance-topic",
+            "status": "hypothesis"
+          }
+        ],
+        "venue_10": [],
+        "venue_3": [],
+        "venue_12": [],
+        "venue_11": [],
+        "venue_7": [],
+        "venue_8": [],
+        "venue_9": [],
+        "venue_13": []
+      }
+    },
+    "error": null,
+    "evidence_id": "8be90db3b222238a",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "paper.venue.signals"
+  },
+  "plan.lint": {
+    "data": {
+      "findings": [
+        {
+          "check": "L-META",
+          "detail": "META 未声明 `state_domain`（技能自指 + worktree_needed=false ⟹ 并发会话将共享 base state：抢锁 + 多域台账分裂；见 ECC-46C22B11AD85）；可推导域 `skill.p`",
+          "level": "high"
+        }
+      ]
+    },
+    "error": null,
+    "evidence_id": "a69e93bf84df3145",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "plan.lint"
+  },
+  "portfolio.hedge": {
+    "data": {
+      "concentration": {
+        "cap": 0.5,
+        "shares": [
+          {
+            "direction_id": "d1",
+            "papers": 1,
+            "share": 0.5
+          },
+          {
+            "direction_id": "d2",
+            "papers": 1,
+            "share": 0.5
+          }
+        ],
+        "violations": []
+      },
+      "coverage": [
+        {
+          "direction_id": "d1",
+          "live_venues": []
+        },
+        {
+          "direction_id": "d2",
+          "live_venues": []
+        }
+      ],
+      "fails": [
+        "COVERAGE_MISSING"
+      ],
+      "next": "按 fails 逐条收敛：降单方向占比 / 拆重合贡献 / 给方向补 live venue 信号 / 引入正交方法轴；信号过期先跑 gk_docgen_facts / 重新取证",
+      "orthogonality": {
+        "axes": [
+          "a",
+          "b"
+        ],
+        "min_axes": 2,
+        "ok": true
+      },
+      "overlaps": {
+        "max": 0.7,
+        "pairs": [
+          {
+            "a": "d1",
+            "b": "d2",
+            "overlap": 0.0
+          }
+        ],
+        "violations": []
+      },
+      "schema": "gk-direction-portfolio/1",
+      "summary": {
+        "active": 2,
+        "axes": [
+          "a",
+          "b"
+        ],
+        "directions": 2,
+        "signals": {
+          "confirmed": 2,
+          "expired": 0,
+          "hypothesis": 1
+        },
+        "total_papers": 2
+      },
+      "ttl": {
+        "expired": [],
+        "hypothesis": [
+          {
+            "id": "venue_14-governance-topic",
+            "venue": "venue_14"
+          }
+        ]
+      },
+      "verdict": "BLOCK"
+    },
+    "error": null,
+    "evidence_id": "1533ca5a6d99da99",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "portfolio.hedge"
+  },
+  "project.review.calibrate": {
+    "data": {
+      "result": {
+        "anchors": [
+          {
+            "human_score": 94.0,
+            "id": "ref-kubeedge",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 90.0,
+            "id": "ref-ultrarag",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 87.5,
+            "id": "ref-dataflow",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 86.0,
+            "id": "ref-staffdeck",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 77.0,
+            "id": "ref-skillnet",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 66.5,
+            "id": "ref-datamind",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 67.5,
+            "id": "ref-mulimgviewer",
+            "kind": "reference",
+            "selected": true
+          },
+          {
+            "human_score": 80.0,
+            "id": "ref-agentos",
+            "kind": "reference",
+            "selected": false
+          },
+          {
+            "human_score": 73.0,
+            "id": "ref-pero",
+            "kind": "reference",
+            "selected": false
+          },
+          {
+            "human_score": 68.0,
+            "id": "ref-cyberguard",
+            "kind": "reference",
+            "selected": false
+          },
+          {
+            "human_score": 67.5,
+            "id": "ref-morphz",
+            "kind": "reference",
+            "selected": false
+          },
+          {
+            "human_score": 66.0,
+            "id": "ref-skysheep",
+            "kind": "reference",
+            "selected": false
+          },
+          {
+            "human_score": 39.0,
+            "id": "ref-zthl-v091",
+            "kind": "reference",
+            "selected": false
+          }
+        ],
+        "band_accuracy": 1.0,
+        "band_monotonic": true,
+        "dataset": "seed-2026-gradient",
+        "fixtures": [
+          {
+            "actual_band": "未达线",
+            "band_ok": true,
+            "capability": 8.84,
+            "expected_band": "未达线",
+            "expected_range": [
+              5,
+              20
+            ],
+            "id": "L0-empty",
+            "level": 0,
+            "range_ok": true,
+            "time": 3.3,
+            "total": 12.14
+          },
+          {
+            "actual_band": "未达线",
+            "band_ok": true,
+            "capability": 11.99,
+            "expected_band": "未达线",
+            "expected_range": [
+              12,
+              28
+            ],
+            "id": "L1-readme",
+            "level": 1,
+            "range_ok": true,
+            "time": 6.24,
+            "total": 18.23
+          },
+          {
+            "actual_band": "未达线",
+            "band_ok": true,
+            "capability": 19.09,
+            "expected_band": "未达线",
+            "expected_range": [
+              22,
+              40
+            ],
+            "id": "L2-basic",
+            "level": 2,
+            "range_ok": true,
+            "time": 10.0,
+            "total": 29.09
+          },
+          {
+            "actual_band": "未达线",
+            "band_ok": true,
+            "capability": 28.31,
+            "expected_band": "未达线",
+            "expected_range": [
+              40,
+              56
+            ],
+            "id": "L3-community",
+            "level": 3,
+            "range_ok": true,
+            "time": 18.7,
+            "total": 47.01
+          },
+          {
+            "actual_band": "接近未达",
+            "band_ok": true,
+            "capability": 40.72,
+            "expected_band": "接近未达",
+            "expected_range": [
+              58,
+              72
+            ],
+            "id": "L4-ecosystem",
+            "level": 4,
+            "range_ok": true,
+            "time": 24.44,
+            "total": 65.16
+          },
+          {
+            "actual_band": "基础线",
+            "band_ok": true,
+            "capability": 40.72,
+            "expected_band": "基础线",
+            "expected_range": [
+              66,
+              80
+            ],
+            "id": "L5-influence",
+            "level": 5,
+            "range_ok": true,
+            "time": 32.01,
+            "total": 72.73
+          }
+        ],
+        "monotonic": true,
+        "ok": true,
+        "schema": "gk-project-review-calibration/1",
+        "spearman_level_total": 1.0
+      }
+    },
+    "error": null,
+    "evidence_id": "3c9ca9ce75e598f9",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "project.review.calibrate"
+  },
+  "project.review.score": {
+    "data": {
+      "result": {
+        "actions": [
+          {
+            "criterion": "外部指标",
+            "dimension": "开源影响力",
+            "gap": "缺 stars/forks/contributors/age/releases 指标",
+            "potential_points": 10.8
+          },
+          {
+            "criterion": "README/文档",
+            "dimension": "开源影响力",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.7
+          },
+          {
+            "criterion": "README 完整度",
+            "dimension": "可行性",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.5
+          },
+          {
+            "criterion": "贡献入口",
+            "dimension": "社区潜力",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.5
+          }
+        ],
+        "band": "基础线",
+        "capability": 47.42,
+        "caps": [],
+        "dimensions": [
+          {
+            "cap_applied": false,
+            "criteria": [
+              {
+                "evidence": [
+                  "scripts=787",
+                  "monitor-schemas=31",
+                  "references=146",
+                  "cli=True"
+                ],
+                "gaps": [],
+                "key": "depth",
+                "label": "核心机制深度",
+                "score": 0.885,
+                "weight": 0.35
+              },
+              {
+                "evidence": [
+                  "关键文档 4/4",
+                  "docs/references md=1114"
+                ],
+                "gaps": [],
+                "key": "arch",
+                "label": "架构/设计文档",
+                "score": 1.0,
+                "weight": 0.25
+              },
+              {
+                "evidence": [
+                  "tests=529",
+                  "workflows=4"
+                ],
+                "gaps": [],
+                "key": "tests",
+                "label": "测试与 CI",
+                "score": 1.0,
+                "weight": 0.2
+              },
+              {
+                "evidence": [
+                  "bench 相关文件=81"
+                ],
+                "gaps": [],
+                "key": "bench",
+                "label": "基准/性能证据",
+                "score": 0.75,
+                "weight": 0.1
+              },
+              {
+                "evidence": [
+                  "SECURITY=True",
+                  "安全相关文件=171"
+                ],
+                "gaps": [],
+                "key": "sec",
+                "label": "安全/红队/审计",
+                "score": 0.85,
+                "weight": 0.1
+              }
+            ],
+            "key": "tech",
+            "label": "技术价值",
+            "points": 27.6,
+            "raw_score": 0.92,
+            "score": 0.92,
+            "weight": 0.3
+          },
+          {
+            "cap_applied": false,
+            "criteria": [
+              {
+                "evidence": [
+                  "install=True",
+                  "cli=True",
+                  "platform=True"
+                ],
+                "gaps": [],
+                "key": "install",
+                "label": "安装/快速开始",
+                "score": 0.7,
+                "weight": 0.35
+              },
+              {
+                "evidence": [
+                  "tests=529",
+                  "workflows=4"
+                ],
+                "gaps": [],
+                "key": "tests",
+                "label": "测试与 CI",
+                "score": 1.0,
+                "weight": 0.2
+              },
+              {
+                "evidence": [
+                  "demo/示例文件=6"
+                ],
+                "gaps": [],
+                "key": "demo",
+                "label": "示例/演示",
+                "score": 0.75,
+                "weight": 0.2
+              },
+              {
+                "evidence": [
+                  "release-notes=35",
+                  "license=True"
+                ],
+                "gaps": [],
+                "key": "release",
+                "label": "发布/版本/许可证",
+                "score": 0.8,
+                "weight": 0.15
+              },
+              {
+                "evidence": [
+                  "README.md: 21709 chars",
+                  "install: 有",
+                  "usage: 有",
+                  "architecture: 有",
+                  "license: 有",
+                  "README >5k"
+                ],
+                "gaps": [
+                  "README 缺 demo 段"
+                ],
+                "key": "readme",
+                "label": "README 完整度",
+                "score": 0.78,
+                "weight": 0.1
+              }
+            ],
+            "key": "feas",
+            "label": "可行性",
+            "points": 19.82,
+            "raw_score": 0.793,
+            "score": 0.793,
+            "weight": 0.25
+          },
+          {
+            "cap_applied": true,
+            "criteria": [
+              {
+                "evidence": [
+                  "无外部指标 manifest"
+                ],
+                "gaps": [
+                  "缺 stars/forks/contributors/age/releases 指标"
+                ],
+                "key": "metrics",
+                "label": "外部指标",
+                "score": 0.1,
+                "weight": 0.6
+              },
+              {
+                "evidence": [
+                  "README.md: 21709 chars",
+                  "install: 有",
+                  "usage: 有",
+                  "architecture: 有",
+                  "license: 有",
+                  "README >5k"
+                ],
+                "gaps": [
+                  "README 缺 demo 段"
+                ],
+                "key": "readme",
+                "label": "README/文档",
+                "score": 0.78,
+                "weight": 0.15
+              },
+              {
+                "evidence": [
+                  "集成相关文件=59",
+                  "examples=4"
+                ],
+                "gaps": [],
+                "key": "eco",
+                "label": "集成/生态",
+                "score": 1.0,
+                "weight": 0.15
+              },
+              {
+                "evidence": [
+                  "release-notes=35",
+                  "license=True"
+                ],
+                "gaps": [],
+                "key": "release",
+                "label": "发布节奏",
+                "score": 0.8,
+                "weight": 0.1
+              }
+            ],
+            "key": "inf",
+            "label": "开源影响力",
+            "points": 7.0,
+            "raw_score": 0.407,
+            "score": 0.35,
+            "weight": 0.2
+          },
+          {
+            "cap_applied": false,
+            "criteria": [
+              {
+                "evidence": [
+                  "社区文件=5/5",
+                  "issue templates=1"
+                ],
+                "gaps": [],
+                "key": "files",
+                "label": "社区文件",
+                "score": 0.6,
+                "weight": 0.4
+              },
+              {
+                "evidence": [
+                  "plans=84",
+                  "路线图提及=12"
+                ],
+                "gaps": [],
+                "key": "roadmap",
+                "label": "路线图/讨论",
+                "score": 0.5,
+                "weight": 0.3
+              },
+              {
+                "evidence": [
+                  "release-notes=35",
+                  "license=True"
+                ],
+                "gaps": [],
+                "key": "release",
+                "label": "发布透明",
+                "score": 0.8,
+                "weight": 0.15
+              },
+              {
+                "evidence": [
+                  "README.md: 21709 chars",
+                  "install: 有",
+                  "usage: 有",
+                  "architecture: 有",
+                  "license: 有",
+                  "README >5k"
+                ],
+                "gaps": [
+                  "README 缺 demo 段"
+                ],
+                "key": "readme",
+                "label": "贡献入口",
+                "score": 0.78,
+                "weight": 0.15
+              }
+            ],
+            "key": "com",
+            "label": "社区潜力",
+            "points": 9.4,
+            "raw_score": 0.627,
+            "score": 0.627,
+            "weight": 0.15
+          },
+          {
+            "cap_applied": false,
+            "criteria": [
+              {
+                "evidence": [
+                  "集成相关文件=59",
+                  "examples=4"
+                ],
+                "gaps": [],
+                "key": "integrations",
+                "label": "可集成性",
+                "score": 1.0,
+                "weight": 0.6
+              },
+              {
+                "evidence": [
+                  "标准提及文件=54"
+                ],
+                "gaps": [],
+                "key": "standards",
+                "label": "标准对齐",
+                "score": 0.2,
+                "weight": 0.2
+              },
+              {
+                "evidence": [
+                  "demo/示例文件=6"
+                ],
+                "gaps": [],
+                "key": "demo",
+                "label": "示例/适配",
+                "score": 0.75,
+                "weight": 0.2
+              }
+            ],
+            "key": "eco",
+            "label": "生态贡献",
+            "points": 7.9,
+            "raw_score": 0.79,
+            "score": 0.79,
+            "weight": 0.1
+          }
+        ],
+        "gaps": [
+          {
+            "criterion": "README 完整度",
+            "dimension": "可行性",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.5
+          },
+          {
+            "criterion": "外部指标",
+            "dimension": "开源影响力",
+            "gap": "缺 stars/forks/contributors/age/releases 指标",
+            "potential_points": 10.8
+          },
+          {
+            "criterion": "README/文档",
+            "dimension": "开源影响力",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.7
+          },
+          {
+            "criterion": "贡献入口",
+            "dimension": "社区潜力",
+            "gap": "README 缺 demo 段",
+            "potential_points": 0.5
+          }
+        ],
+        "mechanism": {
+          "caps": [
+            {
+              "cap": 50,
+              "if": "no README"
+            },
+            {
+              "cap": 60,
+              "if": "no tests/CI"
+            },
+            {
+              "cap": 55,
+              "if": "no LICENSE/release"
+            }
+          ],
+          "checkers": {
+            "architecture_docs": "architecture-overview / SKILL / CONVENTIONS / FILES / docs 数量",
+            "benchmark_evidence": "bench/performance/baseline/soak 证据",
+            "community_files": "CONTRIBUTING / CODE_OF_CONDUCT / issue+PR 模板 / SECURITY / MAINTENANCE",
+            "demo_examples": "examples/demo/quickstart/截图",
+            "ecosystem_integrations": "MCP/manifest/protocol/SDK/API/integration/examples",
+            "external_metrics": "stars/forks/contributors/age/releases（manifest 提供；缺失按保守值）",
+            "platform_install": "install.sh / CLI / 依赖声明 / WSL+Windows 说明",
+            "readme_quality": "README 是否存在、安装/快速开始/架构/许可证/demo 段、长度",
+            "release_discipline": "LICENSE、RELEASE-NOTES、CHANGELOG",
+            "roadmap_discussions": "docs/plans、roadmap、贡献入口",
+            "security_posture": "SECURITY.md、红队/审计/威胁相关文件",
+            "standards_alignment": "MCP/A2A/JSON-RPC/OpenAPI/AgentSkills/标准对齐",
+            "technical_depth": "scripts / monitor-schemas / references 的体量与 CLI 入口",
+            "tests_ci": "test_*.py 数量、CI workflow 数量、pytest 配置"
+          },
+          "dimension_caps": [
+            {
+              "dimension": "inf",
+              "max_score": 0.35,
+              "when": "stars < 10 或 age < 30 天"
+            }
+          ],
+          "disclaimer": "静态分高 ≠ 评审分高。v0.9.1 人类评审 39，而当前版本的静态证据分另算；差异来自版本、证据完整度与评审判断三者，不能互相替代。",
+          "mode": "local_static",
+          "not_a_review_prediction": true,
+          "scoring": "dimension_score = Σ(criterion_weight × checker_score)；points = dimension_score × dimension_weight × 100；total = Σpoints，再套封顶。",
+          "summary": "只测静态证据完整度：文档/测试/发布/社区/集成/外部指标是否存在且可验证；不判断技术新颖性，不替代评审。"
+        },
+        "program": "seed-2026",
+        "project": "slot-3",
+        "reference": {
+          "capability_floor_55": 38.0,
+          "delta_to_floor": 5.22,
+          "negative_samples": [
+            {
+              "band": "未入选但高分",
+              "name": "AgentOS",
+              "score": 80.0,
+              "status": "未入选",
+              "why": "高分未入选，说明不是纯按分数切"
+            },
+            {
+              "band": "未入选但高分",
+              "name": "Pero",
+              "score": 73.0,
+              "status": "未入选",
+              "why": "高于入选最低仍落选"
+            },
+            {
+              "band": "接近线未入选",
+              "name": "CyberGuard",
+              "score": 68.0,
+              "status": "未入选",
+              "why": "接近 cutoff 仍落选"
+            },
+            {
+              "band": "接近线未入选",
+              "name": "Morphz",
+              "score": 67.5,
+              "status": "未入选",
+              "why": "接近 cutoff 仍落选"
+            },
+            {
+              "band": "线下未入选",
+              "name": "SkySheep",
+              "score": 66.0,
+              "status": "未入选",
+              "why": "刚低于 cutoff"
+            },
+            {
+              "band": "未达线",
+              "name": "ZTHL Aegis",
+              "score": 39.0,
+              "status": "未入选",
+              "why": "早期版本；capability 26 / time 13"
+            }
+          ],
+          "note": "正样本=入选项目，负样本=未入选项目；按分数段各取代表；只用于标定分数带，不作训练标签；入选并非纯按分数切。",
+          "positive_samples": [
+            {
+              "band": "头部",
+              "name": "基于 KubeEdge 的边缘原生 AI 推理与异构算力编排",
+              "score": 94.0,
+              "status": "重点级",
+              "why": "全体最高分；技术+影响力双高"
+            },
+            {
+              "band": "头部",
+              "name": "UltraRAG",
+              "score": 90.0,
+              "status": "重点级",
+              "why": "高技术+高生态代表"
+            },
+            {
+              "band": "重点线",
+              "name": "DataFlow",
+              "score": 87.5,
+              "status": "重点级",
+              "why": "高可行+高影响代表"
+            },
+            {
+              "band": "重点线",
+              "name": "StaffDeck",
+              "score": 86.0,
+              "status": "重点级",
+              "why": "平台型/社区型代表"
+            },
+            {
+              "band": "重点线",
+              "name": "SkillNet",
+              "score": 77.0,
+              "status": "重点级",
+              "why": "中位附近入选代表"
+            },
+            {
+              "band": "基础线",
+              "name": "DataMind",
+              "score": 66.5,
+              "status": "基础级",
+              "why": "入选最低分；capability 42.5 / time 24"
+            },
+            {
+              "band": "基础线",
+              "name": "MulimgViewer",
+              "score": 67.5,
+              "status": "重点级",
+              "why": "capability 最低的入选样本（38/55），靠 time 拉回"
+            }
+          ],
+          "selected_floor": 66.5,
+          "selected_max": 94.0,
+          "selected_median": 76.0,
+          "time_floor_45": 22.0
+        },
+        "schema": "gk-project-review-result/1",
+        "time": 24.3,
+        "total": 71.72,
+        "version": "unknown"
+      }
+    },
+    "error": null,
+    "evidence_id": "4c4fb5a7896f50e8",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "project.review.score"
+  },
+  "release.preflight": {
+    "data": {
+      "result": {
+        "checks": [
+          {
+            "detail": "flags ⊆ parser（7 个）",
+            "id": "pack_contract",
+            "status": "PASS"
+          },
+          {
+            "detail": "zip + SHA256SUMS + manifest + PROVENANCE 四件套",
+            "id": "pack_fixture",
+            "status": "PASS"
+          },
+          {
+            "detail": "事实块 ×3（含 ECC-FINDING 正本）+ README 索引 + state 容量/水位表一致",
+            "id": "docgen",
+            "status": "PASS"
+          },
+          {
+            "detail": "checked=41 missing=0",
+            "id": "doc_features",
+            "status": "PASS"
+          },
+          {
+            "detail": "doc-align: issues=1 checks=39 warn=4",
+            "id": "doc_align",
+            "status": "FAIL"
+          },
+          {
+            "detail": "list-registry 无漂移",
+            "id": "list_registry",
+            "status": "PASS"
+          },
+          {
+            "detail": "errors=0 warnings=1",
+            "id": "package_integrity",
+            "status": "PASS"
+          },
+          {
+            "detail": "checks=103 workflows=4",
+            "id": "ci_security_lint",
+            "status": "PASS"
+          },
+          {
+            "detail": "7 个上传件已挂载（网页另显示 2 个自动源码包 zip/tar.gz ⟹ 共见 9 项）",
+            "id": "release_assets",
+            "status": "PASS"
+          },
+          {
+            "detail": "45 个引用路径 / 允许清单 1 条",
+            "id": "workflow_paths",
+            "status": "PASS"
+          },
+          {
+            "detail": "files=1031",
+            "id": "repo_index",
+            "status": "PASS"
+          },
+          {
+            "detail": "0.4.0 / 45dfd03b2e4f…",
+            "id": "vendor_artifact",
+            "status": "PASS"
+          },
+          {
+            "detail": "未传 --version ⟹ 不校验发布说明",
+            "id": "release_notes",
+            "status": "SKIP"
+          },
+          {
+            "detail": "head=8aa9bcfa / 场景 12 / amp_per_state 在",
+            "id": "bench_baseline",
+            "status": "PASS"
+          },
+          {
+            "detail": "7 场景（state/gate/satellite） / 吞吐 50.8–190.9 ops/s；机制模块有改动（gatekeeper-cli.sh）⟹ 确认有意后重采基线",
+            "id": "bench_regression",
+            "status": "PASS"
+          },
+          {
+            "detail": "[dissemination-governance] references/dissemination-governance.md 的 GK-MECH 块与活代码不一致（跑 --write）；新增脚本未登记机制正本：scripts/gk_ed25519_guard.py（补 registry 入口，或写 waiver + reason）",
+            "id": "mechanism_docs",
+            "status": "FAIL"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "error": null,
+    "evidence_id": "034fcac20dd72898",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "propose",
+    "verb": "release.preflight"
+  },
+  "repo_index.check": {
+    "data": {
+      "result": {
+        "detail": "files=1031",
+        "id": "repo_index",
+        "status": "PASS"
+      }
+    },
+    "error": null,
+    "evidence_id": "2f5b8a2f5308ec6c",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "repo_index.check"
+  },
+  "review.aggregate": {
+    "data": {
+      "clusters": [
+        {
+          "arm_groups": {
+            "G1": 2
+          },
+          "contradiction": false,
+          "distinct_tasks": 1,
+          "id": "c0",
+          "members": [
+            "",
+            ""
+          ],
+          "representative_id": "",
+          "representative_text": "ok",
+          "signature_source": "conclusion",
+          "size": 2,
+          "weight": 1.0
+        }
+      ],
+      "consensus": {
+        "abstain": false,
+        "abstain_reason": "",
+        "adjusted": false,
+        "adjustment_verified": false,
+        "agreement": 1.0,
+        "agreement_comparable": true,
+        "agreement_eff": 1.0,
+        "agreement_scope": "batch",
+        "contradictions": [],
+        "coverage_g2": 0,
+        "false_convergence": null,
+        "independence_ok": false,
+        "min_agreement": 0.6667,
+        "n_clusters": 1,
+        "n_eff": 1.0,
+        "n_eff_evidence": null,
+        "n_eff_min": 2.0,
+        "n_eff_raw": 1.0,
+        "n_refs": 2,
+        "pollution_provenance": null,
+        "pollution_tilt": 0.0,
+        "rho": null,
+        "source_coverage": 0.0,
+        "task_count": 1,
+        "task_heterogeneous": false,
+        "top_id": "c0",
+        "top_weight": 1.0,
+        "verdict_consensus": {}
+      },
+      "dispersion": {
+        "between_sd": 0.0,
+        "check": "arm_dispersion",
+        "delta_phase": 0.0,
+        "f": null,
+        "k": 1,
+        "n": 2,
+        "p": 1.0,
+        "verdict": "UNDER-POWERED",
+        "within_sd": 0.0
+      },
+      "judges": 2
+    },
+    "error": null,
+    "evidence_id": "4e47c0218bb931b6",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "review.aggregate"
+  },
+  "state.get": {
+    "data": {
+      "value": 1
+    },
+    "error": null,
+    "evidence_id": "0db70e5f6091dd8c",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "state.get"
+  },
+  "test.gate.budget": {
+    "data": {
+      "default_budget_s": 1800,
+      "headroom_s": 300,
+      "last_budget_s": 1800,
+      "last_verdict": "OK",
+      "last_wall_s": 1500
+    },
+    "error": null,
+    "evidence_id": "0db70e5f6091dd8d",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "test.gate.budget"
+  },
+  "test.gate.run": {
+    "data": {
+      "budget_s": 1800,
+      "exit": 0,
+      "fixed": [],
+      "mode": "full",
+      "new": [],
+      "verdict": "OK",
+      "wall_s": 1500
+    },
+    "error": null,
+    "evidence_id": "0db70e5f6091dd8e",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "test.gate.run"
+  },
+  "test.gate.status": {
+    "data": {
+      "budget_s": 1800,
+      "fixed": [],
+      "mode": "full",
+      "new": [],
+      "verdict": "OK",
+      "wall_s": 1500
+    },
+    "error": null,
+    "evidence_id": "0db70e5f6091dd8f",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "read",
+    "verb": "test.gate.status"
+  },
+  "xplat.audit": {
+    "data": {
+      "ok": true,
+      "stats": {
+        "files": 819,
+        "normalizer_defs": {
+          "win": [
+            "gk_gitnexus.py",
+            "gk_host_paths.py",
+            "gk_main_repo.py",
+            "pre_tool_hook.py"
+          ],
+          "wsl": [
+            "gk_gitnexus.py",
+            "gk_host_paths.py",
+            "gk_main_repo.py",
+            "pre_tool_hook.py",
+            "subagent_runner.py",
+            "test_eco_integration.py"
+          ]
+        },
+        "orchestration_edges": 0
+      },
+      "violations": [],
+      "warnings": []
+    },
+    "error": null,
+    "evidence_id": "e04501f30cdfec27",
+    "ok": true,
+    "request_id": "freeze",
+    "tier": "evaluate",
+    "verb": "xplat.audit"
+  }
+}

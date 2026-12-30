@@ -107,9 +107,15 @@ def _target_names(node) -> list:
     return []
 
 
+_TOKEN_RX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _py_texts(root: Path) -> dict:
+    """`scripts/*.py` 生产脚本全文（测试文件不读：`_referenced_by` 本就排除测试消费方）。"""
     out = {}
     for p in sorted((root / "scripts").glob("*.py")):
+        if p.name.startswith("test_"):
+            continue
         try:
             out[p.name] = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -117,24 +123,46 @@ def _py_texts(root: Path) -> dict:
     return out
 
 
-def _referenced_by(symbol: str, own: str, texts: dict, pat: str = None) -> list:
-    rx = re.compile(pat) if pat else re.compile(r"(?<![\w])" + re.escape(symbol) + r"(?![\w])")
+def _py_tokens(texts: dict) -> dict:
+    """`{文件名: 标识符集合}`（2026-12-25 性能）。
+
+    病象：`_referenced_by` 对 80 个条目 × 每个生产脚本各跑一次正则 `search`（实测 26008 次
+    ≈ 11.1s / 19s，全在 9p 上）。`(?<![\\w])sym(?![\\w])` 的语义 =「sym 是该文件的一个完整
+    标识符」⟹ 预切一次 token 集合，查询降为 O(1) 成员判断。
+    """
+    return {name: set(_TOKEN_RX.findall(t or "")) for name, t in texts.items()}
+
+
+def _referenced_by(symbol: str, own: str, texts: dict, pat: str = None,
+                   tokens: dict = None) -> list:
     # 测试文件不算消费方（否则登记表随测试断言文本漂移）；只看生产脚本。
-    hits = [f"scripts/{name}" for name, t in texts.items()
-            if f"scripts/{name}" != own and not name.startswith("test_") and rx.search(t)]
+    if pat or tokens is None:
+        rx = re.compile(pat) if pat else re.compile(r"(?<![\w])" + re.escape(symbol) + r"(?![\w])")
+        hits = [f"scripts/{name}" for name, t in texts.items()
+                if f"scripts/{name}" != own and not name.startswith("test_") and rx.search(t)]
+    else:
+        hits = [f"scripts/{name}" for name, toks in tokens.items()
+                if f"scripts/{name}" != own and not name.startswith("test_")
+                and symbol in toks]
     return sorted(hits)[:5]
 
 
-def _exported(rel: str, root: Path) -> bool:
+def _exported(rel: str, root: Path, cache: dict = None) -> bool:
+    """True ⟹ 该文件真的随包（未被导出面排除）。`cache` 给定时复用同批结论（省重复判定）。"""
+    if cache is not None and rel in cache:
+        return cache[rel]
     try:
         from oss_export_surface import is_excluded
-        return bool(is_excluded(rel, str(root)))
+        val = not bool(is_excluded(rel, str(root)))
     except Exception:  # noqa: BLE001 — 判定不可用时不伪造排除
-        return False
+        val = False
+    if cache is not None:
+        cache[rel] = val
+    return val
 
 
 def _entry(eid: str, kind: str, file: str, symbol: str, line: int,
-           refs: list, failure: str, root: Path) -> dict:
+           refs: list, failure: str, root: Path, ecache: dict = None) -> dict:
     return {
         "id": eid,
         "kind": kind if kind in _KIND_ORDER else "registry",
@@ -143,21 +171,25 @@ def _entry(eid: str, kind: str, file: str, symbol: str, line: int,
         "line": line,
         "referenced_by": refs,
         "failure_mode": failure,
-        "exported": _exported(file, root),
+        "exported": _exported(file, root, ecache),
     }
 
 
 def build_registry(root: Path) -> dict:
     root = Path(root).resolve()
     texts = _py_texts(root)
+    tokens = _py_tokens(texts)      # 2026-12-25：符号引用查询 O(1)（原 80×N 正则 search ≈ 11s）
+    ecache = {}                     # 导出面判定同批缓存
     entries = []
     # ① scripts/*.py 顶层裁决面常量（排除测试/conftest/生成器自身）
     for p in sorted((root / "scripts").glob("*.py")):
         if p.name.startswith("test_") or p.name == "conftest.py":
             continue
+        if p.name not in texts:
+            continue
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, SyntaxError):
+            tree = ast.parse(texts[p.name])
+        except SyntaxError:
             continue
         rel = f"scripts/{p.name}"
         for node in tree.body:
@@ -169,8 +201,8 @@ def build_registry(root: Path) -> dict:
                 key = (rel, name)
                 entries.append(_entry(
                     f"{p.stem}.{name}", _kind(name), rel, name, node.lineno,
-                    _referenced_by(name, rel, texts),
-                    _FAILURE_NOTES.get(key, _DEFAULT_FAILURE[_kind(name)]), root))
+                    _referenced_by(name, rel, texts, tokens=tokens),
+                    _FAILURE_NOTES.get(key, _DEFAULT_FAILURE[_kind(name)]), root, ecache))
     # ② 文件型清单（scripts/references 下 *whitelist*.json、_accept_*.txt）
     for base in ("scripts", "references"):
         for p in sorted((root / base).glob("*")):
@@ -191,7 +223,7 @@ def build_registry(root: Path) -> dict:
             entries.append(_entry(
                 p.stem, kind, rel, "<file>", 1,
                 _referenced_by(p.name, rel, texts, pat=re.escape(p.name)),
-                _FAILURE_NOTES.get((rel, "<file>"), _DEFAULT_FAILURE[kind]), root))
+                _FAILURE_NOTES.get((rel, "<file>"), _DEFAULT_FAILURE[kind]), root, ecache))
     # ③ references/*.md 的「白名单基线」章节
     for p in sorted((root / "references").glob("*.md")):
         rel = f"references/{p.name}"
@@ -205,7 +237,7 @@ def build_registry(root: Path) -> dict:
             entries.append(_entry(
                 f"{p.stem}.{heading.lstrip('# ').strip()}", "baseline", rel, heading, line,
                 _referenced_by(heading, rel, texts),
-                _FAILURE_NOTES.get((rel, heading), _DEFAULT_FAILURE["baseline"]), root))
+                _FAILURE_NOTES.get((rel, heading), _DEFAULT_FAILURE["baseline"]), root, ecache))
     entries.sort(key=lambda e: e["id"])
     return {
         "_generated": True,

@@ -36,6 +36,7 @@ finding `ECC-FAF2A8F0A0DF`（③-A，用户裁定「完整 consumer+producer」�
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,7 @@ _DEFAULT_MODEL = os.environ.get("GK_EMBED_MODEL", "onnx-community/bge-small-zh-v
 # （`gk_host_paths.user_home`，不写死用户名）；`Path.as_uri()` 按当前宿主形态给出合法的
 # `file:///...`（WSL `/mnt/...` 或 Windows `C:/...`）。
 from gk_host_paths import user_home as _user_home  # noqa: E402
+from gk_host_paths import wsl_to_win as _wsl_to_win  # noqa: E402  （R5 收口，2026-12-27）
 _GNX_TX_ENTRY = (Path(_user_home()) / "AppData" / "Roaming" / "npm" / "node_modules"
                  / "gitnexus" / "node_modules" / "@huggingface" / "transformers" / "dist"
                  / "transformers.node.mjs")
@@ -159,11 +161,12 @@ def _first_existing(cands):
     return ""
 
 
-def _wsl_to_win(p):
-    """`/mnt/c/...` → `C:/...`（Windows node.exe 需 Windows 形态路径）；非 WSL 形态原样返回。"""
-    if p.startswith("/mnt/") and len(p) > 6 and p[6] == "/":
-        return p[5].upper() + ":/" + p[7:]
-    return p
+def _node_bin() -> str:
+    """node 可执行（P2 #4，2026-11-18）：env > 既有候选 > PATH 查找。"""
+    env = os.environ.get("GK_EMBED_NODE")
+    if env:
+        return env
+    return _first_existing(_NODE_CANDIDATES) or (shutil.which("node") or "")
 
 
 def embed_targets(targets, model, node, tx_fq, cache_dir, node_flags=None):
@@ -225,7 +228,7 @@ def run(state_file, model=None, out="", dry=False, from_vectors="", state_only=F
             vectors = {k: [float(x) for x in v] for k, v in (blob.get("vectors") or blob).items()}
             dim = len(next(iter(vectors.values()))) if vectors else 0
         else:
-            node = os.environ.get("GK_EMBED_NODE") or _first_existing(_NODE_CANDIDATES)
+            node = _node_bin()
             cache = os.environ.get("GK_EMBED_CACHE") or _first_existing(_CACHE_CANDIDATES)
             flags = (os.environ.get("GK_EMBED_NODE_FLAGS") or "").split()
             vectors, dim = embed_targets(targets, model, node, _DEFAULT_TX_FQ, cache, flags)

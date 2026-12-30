@@ -14,9 +14,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 import gk_canary as C  # noqa: E402  （红先：模块不存在 ⟹ ImportError）
 import gk_threat as T  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _threat_signing_key(monkeypatch):
+    """测试用专用 signing key（避免依赖/写入仓内 `.keys/threat_hmac.key`）。"""
+    monkeypatch.setenv("GK_THREAT_HMAC_KEY", "gk-test-key")
 
 
 def _repo(tmp_path) -> Path:
@@ -94,6 +102,24 @@ def test_install_refuses_to_overwrite_other_owner(tmp_path):
     out = C.install(str(repo), owner_sid="intruder")
     assert out["ok"] is False and out.get("error") == "ALREADY_INSTALLED", out
     assert C.load(repo)["owner_sid"] == "owner"
+
+
+def test_forged_registry_signature_is_untrusted_and_not_laundered(tmp_path):
+    """注册表被改写（无有效签名）⟹ 判不可信；rotate 拒绝轮转（防重新签名洗白）。"""
+    repo = _repo(tmp_path)
+    assert C.install(str(repo), owner_sid="owner")["ok"]
+    p = C.registry_path(repo)
+    reg = json.loads(p.read_text(encoding="utf-8"))
+    reg.pop("_sig", None)
+    reg["owner_sid"] = "attacker"
+    reg["owner_sids"] = ["attacker"]
+    p.write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+    loaded = C.load(repo)
+    assert C._untrusted(loaded), loaded.get("_sanitized")
+    out = C.rotate(str(repo), owner_sid="attacker")
+    assert out.get("ok") is False and out.get("error") == "REGISTRY_UNTRUSTED", out
+    # 恢复入口：不可信注册表允许 install 覆盖（不被伪造 owner 挡住）
+    assert C.install(str(repo), owner_sid="owner")["ok"]
 
 
 def test_status_and_registry_self_describe(tmp_path):

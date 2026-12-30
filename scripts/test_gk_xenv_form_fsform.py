@@ -18,8 +18,10 @@
 `_host_form` 契约臂 AttributeError（单点未建）。
 """
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -29,6 +31,17 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import pre_tool_hook as h  # noqa: E402
 
 WIN_PY = "<home>/AppData/Local/Programs/Python/Python311/python.exe"
+
+
+def _win_py() -> str:
+    """宿主形态臂所需 Windows python：WSL 用固定落点；Windows 用当前解释器（同为原生）。"""
+    return sys.executable if os.name == "nt" else WIN_PY
+
+
+def _win_tmp() -> Path:
+    """递脚本的临时目录：按宿主取原生形态（不写死 `/mnt/c`）。"""
+    return (Path(tempfile.gettempdir()) if os.name == "nt"
+            else Path("<home>/AppData/Local/Temp"))
 
 # ═══════════════ Windows 宿主子进程探针 ═══════════════
 # 每条臂**单独一次**子进程；超时 = RED 证据，不是 flaky。
@@ -97,13 +110,14 @@ def _win_form(p) -> str:
 
 
 def _run_arm(arm: str, timeout: int = 60) -> dict:
-    assert Path(WIN_PY).exists(), f"Windows python 不在位，宿主形态臂不可测：{WIN_PY}"
-    tmp_win = Path("<home>/AppData/Local/Temp")
+    win_py = _win_py()
+    assert Path(win_py).exists(), f"Windows python 不在位，宿主形态臂不可测：{win_py}"
+    tmp_win = _win_tmp()
     assert tmp_win.is_dir(), f"Windows 临时目录不可见（无法给宿主 python 递脚本）：{tmp_win}"
     script = tmp_win / f"gk_fsform_child_{arm}_{uuid.uuid4().hex[:6]}.py"
     script.write_text(_CHILD, encoding="utf-8")
     try:
-        r = subprocess.run([WIN_PY, _win_form(script), _win_form(SCRIPT_DIR), arm],
+        r = subprocess.run([win_py, _win_form(script), _win_form(SCRIPT_DIR), arm],
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise AssertionError(f"臂 {arm} 在 {timeout}s 内未返回（宿主形态挂死）")
@@ -118,13 +132,22 @@ def _run_arm(arm: str, timeout: int = 60) -> dict:
 class TestHostFormContract:
     """FS/谓词侧**单形态**契约 —— 与 `_norm_forms`（比较键**三形态枚举**）分工不许互换。"""
 
-    def test_posix_host_keeps_mnt_form(self):
+    def test_posix_host_keeps_mnt_form(self, monkeypatch):
         """posix 宿主上 `/mnt/c/…` 已是宿主原生形态 → 必须恒等（不得反转 WSL 侧）。"""
+        monkeypatch.setattr(h, "_IS_WIN_HOST", False)
         assert h._host_form("<home>/x.sh") == "<home>/x.sh"
 
-    def test_posix_host_converts_win_form(self):
+    def test_posix_host_converts_win_form(self, monkeypatch):
+        """posix 宿主：Windows 形态必须转成 `/mnt/c/…` 单形态（FS 操作才可见）。"""
+        monkeypatch.setattr(h, "_IS_WIN_HOST", False)
         assert h._host_form("<home>\\x.sh") == "<home>/x.sh"
         assert h._host_form("<home>/x.sh") == "<home>/x.sh"
+
+    def test_windows_host_converts_mnt_form(self, monkeypatch):
+        """nt 宿主：`/mnt/c/…` 必须转成 `C:/…`（否则 FS 操作恒不可见）。"""
+        monkeypatch.setattr(h, "_IS_WIN_HOST", True)
+        assert h._host_form("<home>/x.sh") == "<home>/x.sh"
+        assert h._host_form("<home>\\x.sh") == "<home>/x.sh"
 
     def test_empty_and_relative_untouched(self):
         assert h._host_form("") == ""

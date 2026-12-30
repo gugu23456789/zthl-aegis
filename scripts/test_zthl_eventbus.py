@@ -348,7 +348,7 @@ class TestNamingUniqueness:
     #   2026-10-04 扩到 `docs/plans/**`：计划文档**合法点名** `zthl/eventbus.py::SignalHub`
     #   （H3 EventBus 宿主裁定，正本见 `2026-09-18-edit-budget-dual-track-plan.md`）——「文档描述」
     #   ≠「第二实现」；判据本意是防**同名不同物**，仍由 `scripts/`/`zthl/` 面拦真违规。
-    #   2026-10-27 扩到 `references/**`：`references/xspi-defense.md` 同样**合法点名**
+    #   2026-10-27 扩到 `references/**`：`references/review-defense.md` 同样**合法点名**
     #   `zthl/eventbus.py` 的 `SignalHub`（说明本技能审计面为何不复用该名）⟹ 同理由。
     #   `references/` 只放文档/JSON 产物，无第二实现面。
     _SKIP_DIRS = {".git", "__pycache__", ".gitnexus", ".keys", "node_modules"}

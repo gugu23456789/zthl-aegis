@@ -17,6 +17,7 @@
 import json
 import os
 import subprocess
+import sys
 
 CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gatekeeper-cli.sh")
 # 绝对路径：验收车道 `_accept_cli.sh` 先 `cd scripts/` 再跑 ⟹ 相对路径令 CLI 的 cwd 兜底
@@ -74,7 +75,8 @@ def test_arm_d_extracted_task_equals_canonical():
         "        print(ln.split('）**：', 1)[1].strip())\n"
         "        break\n"
     )
-    p = subprocess.run(["python3", "-c", code, plan_abs], capture_output=True, text=True, timeout=60)
+    p = subprocess.run([sys.executable, "-c", code, plan_abs], capture_output=True,
+                       text=True, timeout=60)
     extracted = p.stdout.strip()
     assert extracted.startswith(CANONICAL_HEAD), "提取串头部不匹配: %r" % extracted[:120]
     assert extracted.endswith(CANONICAL_TAIL), "提取串尾部不匹配: %r" % extracted[-120:]

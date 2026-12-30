@@ -1,0 +1,157 @@
+{
+  "schema": "gk-sdk-gap-waivers/1",
+  "what": "gk_sdk_gap.py --strict 的显式豁免表：键 = kind:module:symbol（B 命令 module=gatekeeper-cli.sh），每条必须带 reason；悬空豁免（gap 已消失）或缺 reason 判红。新增未包 high 缺口必须先加 verb 或在此显式豁免。",
+  "discipline": "P0 试点（2026-12-27）：冻结现状（50 条，逐条分类理由）；P1 逐项清理（能转 verb 的转 verb，能删的删豁免）。禁把新缺口直接塞进来当『通过』—— 每条都要说清为什么不是 SDK 应包面。",
+  "waivers": {
+    "B:gatekeeper-cli.sh:achievements": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:adjudicate": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:advance": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:anchor-rebase": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:appeal": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:apply-worktree": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:commit": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:context": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:cron": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:docgen": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:escalate": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:paper-review": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:pr-score": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:project-register": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:push": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:resolve": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:set-key": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:state-patch": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:swe-rb": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:t-star": {
+      "reason": "写路径/提权命令（_CMD_REG side_effects 非空或持久化落盘）⟹ execute 级：计划 §0 非目标（不进 gk-sdk/1 只读契约），须单独立项（授权模型 + 人签 token + 计费/审计）"
+    },
+    "B:gatekeeper-cli.sh:mail": {
+      "reason": "邮箱写面（append-only 落盘；_CMD_REG side_effects 未声明）⟹ 写路径不进只读契约（声明待补）"
+    },
+    "B:gatekeeper-cli.sh:monitor": {
+      "reason": "多臂 LLM / 子代理通道（--subagent、模型调用）⟹ R31 禁模型通道：不进 SDK，走 CLI 受约束通道"
+    },
+    "B:gatekeeper-cli.sh:plan-refinement": {
+      "reason": "多臂 LLM / 子代理通道（--subagent、模型调用）⟹ R31 禁模型通道：不进 SDK，走 CLI 受约束通道"
+    },
+    "B:gatekeeper-cli.sh:guard-edit": {
+      "reason": "门禁/预检通道（须在 hook/CLI 门禁链内执行）；SDK 是只读 in-process 面，暴露会绕门 ⟹ 不包"
+    },
+    "B:gatekeeper-cli.sh:node-guard": {
+      "reason": "门禁/预检通道（须在 hook/CLI 门禁链内执行）；SDK 是只读 in-process 面，暴露会绕门 ⟹ 不包"
+    },
+    "B:gatekeeper-cli.sh:pre-check": {
+      "reason": "门禁/预检通道（须在 hook/CLI 门禁链内执行）；SDK 是只读 in-process 面，暴露会绕门 ⟹ 不包"
+    },
+    "B:gatekeeper-cli.sh:pre-tool-check": {
+      "reason": "门禁/预检通道（须在 hook/CLI 门禁链内执行）；SDK 是只读 in-process 面，暴露会绕门 ⟹ 不包"
+    },
+    "B:gatekeeper-cli.sh:audit": {
+      "reason": "审计统一入口（多模式；--crossr 等写 state）⟹ 细粒度只读面以独立 verb 暴露（如 xplat.audit）或走 CLI"
+    },
+    "B:gatekeeper-cli.sh:doc-align": {
+      "reason": "文档一致性检查（读大量文档 + 可写修复模式）⟹ 运维通道，走 CLI / --sync 复检"
+    },
+    "B:gatekeeper-cli.sh:ember": {
+      "reason": "余烬/归档重放判定（离线运维面）⟹ 走 CLI"
+    },
+    "B:gatekeeper-cli.sh:help": {
+      "reason": "CLI 帮助文本，非数据动词"
+    },
+    "B:gatekeeper-cli.sh:migrate": {
+      "reason": "迁移/批处理运维命令（写面随子命令变化）⟹ 走 CLI"
+    },
+    "B:gatekeeper-cli.sh:model-probe": {
+      "reason": "模型端点探针（网络 + 供应商配置）⟹ 非只读数据动词"
+    },
+    "B:gatekeeper-cli.sh:phase-probe": {
+      "reason": "阶段探针（环境/子进程）⟹ 运维诊断，走 CLI"
+    },
+    "B:gatekeeper-cli.sh:replay": {
+      "reason": "历史重放入口（可能写 state）⟹ 走 CLI"
+    },
+    "B:gatekeeper-cli.sh:search": {
+      "reason": "检索通道（rg 子进程 / 工具层）⟹ 非数据动词"
+    },
+    "B:gatekeeper-cli.sh:self-check": {
+      "reason": "环境自检（多子进程/宿主探针）⟹ 运维通道；其只读子面以脚本/CLI 暴露"
+    },
+    "B:gatekeeper-cli.sh:attribution": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:balance": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:calibrate": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:check-changes": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:ci-diagnose": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:ci-status": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:discover": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:moa-aggregate": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:reflect": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:stage-detail": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:trace": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "B:gatekeeper-cli.sh:workers": {
+      "reason": "只读候选但本期未纳入 gk-sdk/1（P1 待评估；当前用 CLI/脚本调用）"
+    },
+    "A:gk_finding:_DOMAIN_TOKEN_RE": {
+      "reason": "私有常量跨模块复用（domain token 校验正则单源，3 模块 import）；去下划线/新增访问器属接口变更，列 P1"
+    }
+  }
+}

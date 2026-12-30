@@ -26,6 +26,8 @@ import json
 import os
 import sys
 
+import gk_ed25519_guard as _EG
+
 _IDENTITY_FIELDS = ("agent_identity", "hmac", "jwt_token")
 ALG = "ed25519"
 
@@ -95,7 +97,10 @@ def verify_ecc(ecc: dict, pubkey_dir: str = "") -> dict:
         if pubkey_id_of(pub) != pid:
             return {"status": "invalid", "reason": "pubkey_id_mismatch", "pubkey_id": pid}
         sig = base64.b64decode(sig_b64, validate=True)
+        _EG.assert_safe(pub, sig)               # P5：小阶点/非规范 S ⟹ invalid
         pub.verify(sig, sig_message(ecc, aid, pid))
+    except _EG.UnsafeKey:
+        return {"status": "invalid", "reason": "unsafe_key", "pubkey_id": pid}
     except InvalidSignature:
         return {"status": "invalid", "reason": "bad_signature", "pubkey_id": pid}
     except Exception as e:  # noqa: BLE001 — 边界：坏 key/坏 base64 一律 invalid

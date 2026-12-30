@@ -14,10 +14,11 @@
         "scripts/gk_doc_align.py",
         "scripts/gk_list_registry.py",
         "scripts/gk_moa_aggregate.py",
+        "scripts/gk_test_gate.py",
         "scripts/pre_tool_hook.py"
       ],
       "failure_mode": "fail-closed（缺失 → 无基线，失败全计 NEW）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "_accept_location_exempt",
@@ -29,7 +30,7 @@
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（缺失 → 无位置依赖豁免）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "check_tool_cfg._KNOWN_UNREACHABLE",
@@ -39,7 +40,7 @@
       "line": 165,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_audit_depth._SKIP_MODULE",
@@ -49,7 +50,7 @@
       "line": 46,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_audit_depth._SKIP_SCRIPT",
@@ -59,7 +60,7 @@
       "line": 48,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_bash_static_scan._P8_TMP_EXEMPT",
@@ -69,7 +70,7 @@
       "line": 44,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_bashpy_loader._DEV_SOURCE_DIRS",
@@ -83,7 +84,7 @@
         "scripts/gk_swe_rb_loader.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_bench_relevance.KNOWN_ECC",
@@ -93,7 +94,17 @@
       "line": 29,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
+    },
+    {
+      "id": "gk_branch_guard.DEFAULT_BASES",
+      "kind": "registry",
+      "file": "scripts/gk_branch_guard.py",
+      "symbol": "DEFAULT_BASES",
+      "line": 32,
+      "referenced_by": [],
+      "failure_mode": "registry（登记/状态类；不直接决定放行）",
+      "exported": true
     },
     {
       "id": "gk_credit_ledger._BASELINE_SIGN_KEYS",
@@ -103,57 +114,57 @@
       "line": 170,
       "referenced_by": [],
       "failure_mode": "baseline（缺失 → 对照面失效）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_doc_align.KNOWN_UNIMPLEMENTED",
       "kind": "exemption",
       "file": "scripts/gk_doc_align.py",
       "symbol": "KNOWN_UNIMPLEMENTED",
-      "line": 80,
+      "line": 82,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_doc_align._ARM_EXEMPT_CTX",
       "kind": "exemption",
       "file": "scripts/gk_doc_align.py",
       "symbol": "_ARM_EXEMPT_CTX",
-      "line": 1592,
+      "line": 1685,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_doc_align._ARM_NAME_EXEMPT",
       "kind": "exemption",
       "file": "scripts/gk_doc_align.py",
       "symbol": "_ARM_NAME_EXEMPT",
-      "line": 1595,
+      "line": 1688,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_doc_align._FORCE_TEACH_EXEMPT",
       "kind": "exemption",
       "file": "scripts/gk_doc_align.py",
       "symbol": "_FORCE_TEACH_EXEMPT",
-      "line": 1889,
+      "line": 2007,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_doc_align._NODE_CLAIM_SKIP_DOCS",
       "kind": "exemption",
       "file": "scripts/gk_doc_align.py",
       "symbol": "_NODE_CLAIM_SKIP_DOCS",
-      "line": 706,
+      "line": 711,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_edit_gate._RE_PROTECTED_PATH",
@@ -163,7 +174,7 @@
       "line": 46,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_evidence.GOVERNED_SEARCH_HOSTS",
@@ -175,7 +186,7 @@
         "scripts/gk_red_guard.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_evidence.PRIOR_ART_HOSTS",
@@ -190,29 +201,29 @@
         "scripts/subagent_runner.py"
       ],
       "failure_mode": "fail-closed（唯一出网口白名单）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_finding._MIRROR_IGNORE_FIELDS",
       "kind": "exemption",
       "file": "scripts/gk_finding.py",
       "symbol": "_MIRROR_IGNORE_FIELDS",
-      "line": 3667,
+      "line": 3838,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_finding._REPORT_ALLOWED",
       "kind": "allowlist",
       "file": "scripts/gk_finding.py",
       "symbol": "_REPORT_ALLOWED",
-      "line": 87,
+      "line": 92,
       "referenced_by": [
         "scripts/gk_docgen_facts.py"
       ],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_git_workflow_check._MERGE_INTEGRITY_KNOWN_SELF",
@@ -222,7 +233,7 @@
       "line": 316,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_git_workflow_check._PROTECTED",
@@ -232,17 +243,19 @@
       "line": 48,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_host_paths.HOST_CONFIG_ROOTS",
       "kind": "registry",
       "file": "scripts/gk_host_paths.py",
       "symbol": "HOST_CONFIG_ROOTS",
-      "line": 105,
-      "referenced_by": [],
+      "line": 201,
+      "referenced_by": [
+        "scripts/gk_self_check.py"
+      ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_json_utils._READY_DIRS",
@@ -252,7 +265,7 @@
       "line": 171,
       "referenced_by": [],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_l0_prefetch._PROTECTED_RE",
@@ -262,7 +275,7 @@
       "line": 64,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_mcp_loader.CAP_WHITELIST",
@@ -272,7 +285,7 @@
       "line": 51,
       "referenced_by": [],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_mcp_loader.SCOPE_WHITELIST",
@@ -282,31 +295,31 @@
       "line": 50,
       "referenced_by": [],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_merge_cli._PROTECTED_BRANCHES",
       "kind": "exemption",
       "file": "scripts/gk_merge_cli.py",
       "symbol": "_PROTECTED_BRANCHES",
-      "line": 87,
+      "line": 379,
       "referenced_by": [
         "scripts/gk_worktree_pool.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_merge_cli._PROTECTED_PREFIXES",
       "kind": "exemption",
       "file": "scripts/gk_merge_cli.py",
       "symbol": "_PROTECTED_PREFIXES",
-      "line": 88,
+      "line": 380,
       "referenced_by": [
         "scripts/gk_worktree_reclaim.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_monitor_api.ALLOWED_BASES",
@@ -318,7 +331,7 @@
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（域名投毒 / SSRF 拒绝）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_node_guard._ROUTES",
@@ -333,7 +346,7 @@
         "scripts/gk_self_check.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_node_guard._SAFETY",
@@ -346,7 +359,7 @@
         "scripts/gk_self_check.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_package_integrity.MONITOR_ROUTES",
@@ -356,19 +369,29 @@
       "line": 174,
       "referenced_by": [],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_plan_lint._SKIP_DIRS",
       "kind": "exemption",
       "file": "scripts/gk_plan_lint.py",
       "symbol": "_SKIP_DIRS",
-      "line": 229,
+      "line": 231,
       "referenced_by": [
         "scripts/gk_repo_index.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
+    },
+    {
+      "id": "gk_plan_lint._SWITCH_ROOTS",
+      "kind": "registry",
+      "file": "scripts/gk_plan_lint.py",
+      "symbol": "_SWITCH_ROOTS",
+      "line": 547,
+      "referenced_by": [],
+      "failure_mode": "registry（登记/状态类；不直接决定放行）",
+      "exported": true
     },
     {
       "id": "gk_plugin_manifest._DEV_SOURCE_DIRS",
@@ -382,19 +405,41 @@
         "scripts/gk_swe_rb_loader.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
+    },
+    {
+      "id": "gk_project_review.SKIP_DIRS",
+      "kind": "exemption",
+      "file": "scripts/gk_project_review.py",
+      "symbol": "SKIP_DIRS",
+      "line": 18,
+      "referenced_by": [
+        "scripts/gk_watch.py"
+      ],
+      "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
+      "exported": true
+    },
+    {
+      "id": "gk_project_review.SKIP_NAMES",
+      "kind": "exemption",
+      "file": "scripts/gk_project_review.py",
+      "symbol": "SKIP_NAMES",
+      "line": 20,
+      "referenced_by": [],
+      "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
+      "exported": true
     },
     {
       "id": "gk_public_bridge.REMOTE_ALLOW",
       "kind": "allowlist",
       "file": "scripts/gk_public_bridge.py",
       "symbol": "REMOTE_ALLOW",
-      "line": 46,
+      "line": 54,
       "referenced_by": [
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（非白名单远端拒绝推送）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_red_guard.ALLOWED_ACTIONS",
@@ -404,7 +449,7 @@
       "line": 38,
       "referenced_by": [],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_red_intel._DENY_EXT",
@@ -414,7 +459,7 @@
       "line": 36,
       "referenced_by": [],
       "failure_mode": "fail-closed（拒绝类；缺失 → 危险面失去拦截）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_repo_index._HIDDEN_SKIP",
@@ -424,7 +469,7 @@
       "line": 47,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_repo_index._SKIP_DIRS",
@@ -436,7 +481,7 @@
         "scripts/gk_plan_lint.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_repo_index._SKIP_EXT",
@@ -446,7 +491,7 @@
       "line": 46,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_role_regions.ROLE_ALLOWED_REGIONS",
@@ -459,36 +504,36 @@
         "scripts/subagent_runner.py"
       ],
       "failure_mode": "fail-closed（未知角色回落 reporter/evidence）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_route_center.DEV_WORKTREE_ROOTS",
       "kind": "registry",
       "file": "scripts/gk_route_center.py",
       "symbol": "DEV_WORKTREE_ROOTS",
-      "line": 403,
+      "line": 407,
       "referenced_by": [
         "scripts/gk_apply_worktree_cli.py",
         "scripts/gk_doc_align.py",
-        "scripts/gk_host_paths.py",
         "scripts/gk_list_registry.py",
-        "scripts/gk_session_identity.py"
+        "scripts/gk_session_identity.py",
+        "scripts/gk_state_route.py"
       ],
       "failure_mode": "fail-closed（worktree 目录扫描；空集 → 找不到 worktree）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_route_center.SEARCH_DIRS",
       "kind": "registry",
       "file": "scripts/gk_route_center.py",
       "symbol": "SEARCH_DIRS",
-      "line": 106,
+      "line": 110,
       "referenced_by": [
         "scripts/gk_doc_align.py",
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（plan 发现金字塔；空集 → 找不到计划）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_route_center.WORKTREE_ROUTES",
@@ -501,7 +546,7 @@
         "scripts/gk_worktree_reclaim.py"
       ],
       "failure_mode": "fail-closed（route 形态不匹配 → worktree 不可见）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_sdk_gate_align.ALLOWED_AUDITS",
@@ -511,7 +556,7 @@
       "line": 23,
       "referenced_by": [],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_sdk_gate_align.ALLOWED_TIERS",
@@ -521,57 +566,57 @@
       "line": 22,
       "referenced_by": [],
       "failure_mode": "fail-closed（准入类；缺失/空集 → 能力不可用或被拒）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_self_check._EXEMPT8",
       "kind": "exemption",
       "file": "scripts/gk_self_check.py",
       "symbol": "_EXEMPT8",
-      "line": 2128,
+      "line": 2291,
       "referenced_by": [
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "计数≠8 直接 FAIL（注册表被静默删改即红）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_self_check._EXEMPT_WG_MARK",
       "kind": "exemption",
       "file": "scripts/gk_self_check.py",
       "symbol": "_EXEMPT_WG_MARK",
-      "line": 2124,
+      "line": 2287,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_state_patch._TOP_DENY",
       "kind": "denylist",
       "file": "scripts/gk_state_patch.py",
       "symbol": "_TOP_DENY",
-      "line": 232,
+      "line": 239,
       "referenced_by": [
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（顶层键拒写）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_state_route.DEV_WORKTREE_ROOTS",
       "kind": "registry",
       "file": "scripts/gk_state_route.py",
       "symbol": "DEV_WORKTREE_ROOTS",
-      "line": 66,
+      "line": 69,
       "referenced_by": [
         "scripts/gk_apply_worktree_cli.py",
         "scripts/gk_doc_align.py",
-        "scripts/gk_host_paths.py",
         "scripts/gk_list_registry.py",
-        "scripts/gk_route_center.py"
+        "scripts/gk_route_center.py",
+        "scripts/gk_session_identity.py"
       ],
       "failure_mode": "fail-closed（state 根扩展；空集 → 只认技能仓默认根）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_swe_rb_loader._DEV_SOURCE_DIRS",
@@ -585,17 +630,59 @@
         "scripts/gk_plugin_manifest.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
+    },
+    {
+      "id": "gk_watch.BUDDY_DENY_DIRS",
+      "kind": "denylist",
+      "file": "scripts/gk_watch.py",
+      "symbol": "BUDDY_DENY_DIRS",
+      "line": 58,
+      "referenced_by": [],
+      "failure_mode": "fail-closed（拒绝类；缺失 → 危险面失去拦截）",
+      "exported": true
+    },
+    {
+      "id": "gk_watch.BUDDY_DENY_NAMES",
+      "kind": "denylist",
+      "file": "scripts/gk_watch.py",
+      "symbol": "BUDDY_DENY_NAMES",
+      "line": 65,
+      "referenced_by": [],
+      "failure_mode": "fail-closed（拒绝类；缺失 → 危险面失去拦截）",
+      "exported": true
+    },
+    {
+      "id": "gk_watch.BUDDY_DENY_PREFIX",
+      "kind": "denylist",
+      "file": "scripts/gk_watch.py",
+      "symbol": "BUDDY_DENY_PREFIX",
+      "line": 69,
+      "referenced_by": [],
+      "failure_mode": "fail-closed（拒绝类；缺失 → 危险面失去拦截）",
+      "exported": true
+    },
+    {
+      "id": "gk_watch.BUDDY_LEGACY_ROOTS",
+      "kind": "registry",
+      "file": "scripts/gk_watch.py",
+      "symbol": "BUDDY_LEGACY_ROOTS",
+      "line": 56,
+      "referenced_by": [],
+      "failure_mode": "registry（登记/状态类；不直接决定放行）",
+      "exported": true
     },
     {
       "id": "gk_watch.SKIP_DIRS",
       "kind": "exemption",
       "file": "scripts/gk_watch.py",
       "symbol": "SKIP_DIRS",
-      "line": 43,
-      "referenced_by": [],
+      "line": 44,
+      "referenced_by": [
+        "scripts/gk_project_review.py"
+      ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_worker._SAFE_BUILTINS",
@@ -605,41 +692,41 @@
       "line": 83,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_worktree_pool._PROTECTED_BRANCHES",
       "kind": "exemption",
       "file": "scripts/gk_worktree_pool.py",
       "symbol": "_PROTECTED_BRANCHES",
-      "line": 79,
+      "line": 110,
       "referenced_by": [
         "scripts/gk_merge_cli.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_worktree_reclaim.PROTECTED_BRANCHES",
       "kind": "exemption",
       "file": "scripts/gk_worktree_reclaim.py",
       "symbol": "PROTECTED_BRANCHES",
-      "line": 805,
+      "line": 822,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "gk_worktree_reclaim._PROTECTED_PREFIXES",
       "kind": "exemption",
       "file": "scripts/gk_worktree_reclaim.py",
       "symbol": "_PROTECTED_PREFIXES",
-      "line": 806,
+      "line": 823,
       "referenced_by": [
         "scripts/gk_merge_cli.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "meta-routing-protocol.路由白名单基线",
@@ -652,7 +739,7 @@
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-loud（2026-11-09 起：缺失/空单元格入 WARN）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "oss-export-whitelist",
@@ -668,7 +755,7 @@
         "scripts/gk_sbom.py"
       ],
       "failure_mode": "fail-open（文件不可读 → 空排除面，不误伤）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "pack_release.EXCLUDE_DIRS",
@@ -680,52 +767,62 @@
         "scripts/gk_red_keyleak.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "pre_tool_hook.MCP_EGRESS_ALLOWLIST",
       "kind": "allowlist",
       "file": "scripts/pre_tool_hook.py",
       "symbol": "MCP_EGRESS_ALLOWLIST",
-      "line": 1055,
+      "line": 1064,
       "referenced_by": [
         "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-closed（域外 BLOCK；与 PRIOR_ART_HOSTS 同源）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "pre_tool_hook._PROMPT_PRONE_HOSTS",
       "kind": "registry",
       "file": "scripts/pre_tool_hook.py",
       "symbol": "_PROMPT_PRONE_HOSTS",
-      "line": 4143,
+      "line": 4520,
       "referenced_by": [],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "pre_tool_hook._SELF_EXEMPT_NAMES",
       "kind": "exemption",
       "file": "scripts/pre_tool_hook.py",
       "symbol": "_SELF_EXEMPT_NAMES",
-      "line": 1680,
+      "line": 1689,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
+    },
+    {
+      "id": "pre_tool_hook._TRUSTED_ENTRY_SCRIPTS",
+      "kind": "exemption",
+      "file": "scripts/pre_tool_hook.py",
+      "symbol": "_TRUSTED_ENTRY_SCRIPTS",
+      "line": 2840,
+      "referenced_by": [],
+      "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
+      "exported": true
     },
     {
       "id": "pre_tool_hook._TRUST_ROOT_SCRIPTS",
       "kind": "exemption",
       "file": "scripts/pre_tool_hook.py",
       "symbol": "_TRUST_ROOT_SCRIPTS",
-      "line": 2556,
+      "line": 2831,
       "referenced_by": [
         "scripts/gk_list_registry.py",
         "scripts/gk_self_check.py"
       ],
       "failure_mode": "fail-open（豁免脚本内容扫描；仅 hook 自指入口）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "subagent_runner.PROTECTED_REGIONS",
@@ -735,7 +832,7 @@
       "line": 1602,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "subagent_runner.REPO_ROOTS",
@@ -749,7 +846,7 @@
         "scripts/gk_route_center.py"
       ],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     },
     {
       "id": "subagent_runner._PRIOR_ART_HOSTS",
@@ -759,7 +856,7 @@
       "line": 1195,
       "referenced_by": [],
       "failure_mode": "registry（登记/状态类；不直接决定放行）",
-      "exported": false
+      "exported": true
     }
   ]
 }

@@ -338,25 +338,40 @@ class TestSetTop:
     def test_sets_top_level_key(self, tmp_path):
         p = tmp_path / "state.json"
         _write_state(p, _base_state())
-        out = gsp.cmd_set_top(str(p), "worktree", '"/mnt/c/x/wt"')
+        out = gsp.cmd_set_top(str(p), "plan", '"/mnt/c/x/plan.md"')
         assert out["ok"] is True, out
         data = _read(p)
-        assert data["worktree"] == "/mnt/c/x/wt"
+        assert data["plan"] == "/mnt/c/x/plan.md"
 
     def test_written_checksum_verifies(self, tmp_path):
         """写回后 checksum 必须可验证（否则 guard-edit/advance 入口误报 TAMPERED）。"""
         p = tmp_path / "state.json"
         _write_state(p, _base_state())
-        gsp.cmd_set_top(str(p), "worktree", '"/mnt/c/x/wt"')
+        gsp.cmd_set_top(str(p), "plan", '"/mnt/c/x/plan.md"')
         v = gk_state._verify_checksum(str(p))
         assert v["ok"] is True and v["verified"] is True
 
     def test_non_string_json_value_accepted(self, tmp_path):
         p = tmp_path / "state.json"
         _write_state(p, _base_state())
-        out = gsp.cmd_set_top(str(p), "branch", '"feature/x"')
+        out = gsp.cmd_set_top(str(p), "plan", '{"src": "x"}')
         assert out["ok"] is True
-        assert _read(p)["branch"] == "feature/x"
+        assert _read(p)["plan"] == {"src": "x"}
+
+    def test_rejects_binding_keys(self, tmp_path):
+        """2026-12-23 收口：`worktree`/`branch` 属绑定对 ⟹ set-top **必须拒写**（唯一写 = set-binding）。
+
+        背景（`ECC-CB6714E69884`）：两键分写会在并发下交错成混合对，且无属主校验 ⟹
+        任何会话都能把写面指到别人的槽。此处由「告警」升级为 fail-closed。
+        """
+        p = tmp_path / "state.json"
+        _write_state(p, _base_state())
+        before = _read(p)
+        for key, val in (("worktree", '"/mnt/c/x/wt"'), ("branch", '"feature/x"')):
+            out = gsp.cmd_set_top(str(p), key, val)
+            assert out["ok"] is False, out
+            assert out.get("error") == "SET_TOP_BINDING_DENIED", out
+        assert _read(p) == before, "拒写仍落盘（fail-closed 破坏）"
 
     def test_rejects_gate_data_key(self, tmp_path):
         """负臂：顶层 setter **不得**成为绕过 update-gate-data 校验的后门。"""
@@ -382,10 +397,14 @@ class TestSetTop:
         assert out["ok"] is False
 
     def test_rejects_bad_json_value(self, tmp_path):
-        """负臂：非法 JSON 值 → fail-loud，不静默写字符串。"""
+        """负臂：非法 JSON 值 → fail-loud，不静默写字符串。
+
+        注：键用**非绑定键** `plan` —— 绑定键会在更早的 `SET_TOP_BINDING_DENIED` 处被拒，
+        那样测不到 value 解析面（两条红线各测一条，不互相掩盖）。
+        """
         p = tmp_path / "state.json"
         _write_state(p, _base_state())
-        out = gsp.cmd_set_top(str(p), "worktree", "not-json")
+        out = gsp.cmd_set_top(str(p), "plan", "not-json")
         assert out["ok"] is False
         assert "value" in out["error"] or "JSON" in out["error"]
 

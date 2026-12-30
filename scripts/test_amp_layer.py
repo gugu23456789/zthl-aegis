@@ -159,8 +159,35 @@ def test_system_only_when_non_pass():
     assert kw["body"]["rawBody"][0]["check"] == "a"
 
 
-def test_message_is_seam():
+def test_message_maps_mailbox_dict():
+    kw = amp_bridge.message({
+        "id": "m-1-abc", "from": "sid-a", "to": "sid-b", "type": "question",
+        "priority": "p1", "thread": "slot", "reply_to": "m-0",
+        "ts": "2026-12-23T10:00:00Z", "body": "hi"})
+    assert kw["log_type"] == "message"
+    assert kw["body"]["messageId"] == "m-1-abc" and kw["body"]["replyTo"] == "m-0"
+    assert kw["attributes"]["zthl.mail.type"] == "question"
+    assert kw["correlation_id"] == "m-1-abc"
+    assert kw["timestamp"] == "2026-12-23T10:00:00Z"
+
+
+def test_message_invalid_returns_none():
     assert amp_bridge.message({"topic": "t"}) is None
+    assert amp_bridge.message(None) is None
+
+
+def test_collect_message_emits_and_is_idempotent(tmp_path):
+    import gk_session_mail as M
+    state = tmp_path / "st"
+    state.write_text("{}", encoding="utf-8")
+    M.post(str(state), "sid-a", "sid-b", "question", "hi", thread="t1", now=time.time())
+    first = amp_bridge.collect_message(str(state))
+    assert first["ok"] and first["added"] == 1, first
+    second = amp_bridge.collect_message(str(state))
+    assert second["added"] == 0 and second["skipped"] == 1, second
+    recs = _read(tmp_path / "message.log")
+    assert len(recs) == 1 and recs[0]["logType"] == "message"
+    assert recs[0]["body"]["messageId"].startswith("m-")
 
 
 # ── audit 采集幂等（journal 自然键）──────────────────────────────────────────

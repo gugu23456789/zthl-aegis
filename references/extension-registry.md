@@ -82,6 +82,7 @@ updated: 2026-11-05
 | project-register | `cmd_project_register` | partial | any | 写 state |
 | audit | `cmd_audit` | none | any | 写 state |
 | finding | `cmd_finding` | none | any | 写 state |
+| mail | `cmd_mail` | none | any | — |
 | achievements | `cmd_achievements` | none | any | 写 state |
 | context | `cmd_context` | none | any | 写 state |
 | trace | `cmd_trace` | none | any | — |

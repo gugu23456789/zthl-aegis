@@ -126,14 +126,25 @@ def test_cli_exit_codes():
 
 def test_reopen_flags_anchor_touched_after_verified_at():
     reg = _reg()
-    out = V.reopen(reg, dates={"scripts/_red_attacks.py": "2026-12-01"})
+    anchors = {"scripts/_red_attacks.py": "2026-12-01",
+               "scripts/gk_self_check.py": "2026-12-01",
+               "scripts/gk_canary.py": "2026-12-01"}
+    out = V.reopen(reg, dates=anchors)
+    # 2026-12-29：新增向量复核日期晚于模拟改动日 ⟹ 只应重开「verified_at < 改动日」的那些，
+    #   不能把全部向量写成固定常量（否则每次新增/复核向量都会把本臂打红）。
+    expect = [v["id"] for v in reg["vectors"]
+              if str(v.get("verified_at") or "") < "2026-12-01"]
     assert out["ok"] is True
-    assert out["count"] == len(reg["vectors"]), out["count"]
+    assert out["count"] == len(expect), (out["count"], len(expect))
+    assert {r["id"] for r in out["reopened"]} == set(expect)
     assert {r["last_change"] for r in out["reopened"]} == {"2026-12-01"}
 
 
 def test_reopen_empty_when_anchor_older_than_review():
-    out = V.reopen(_reg(), dates={"scripts/_red_attacks.py": "2026-10-01"})
+    anchors = {"scripts/_red_attacks.py": "2026-10-01",
+               "scripts/gk_self_check.py": "2026-10-01",
+               "scripts/gk_canary.py": "2026-10-01"}
+    out = V.reopen(_reg(), dates=anchors)
     assert out["count"] == 0
 
 

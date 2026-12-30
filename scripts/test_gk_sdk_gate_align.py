@@ -23,7 +23,9 @@ def manifest():
 def test_real_manifest_passes(manifest):
     r = G.check(manifest, CLI)
     assert r["ok"], r["errors"]
-    assert r["verbs"] == 4
+    # 2026-12-23：断言从写死 4 改为「与 manifest 动词数一致」（S1–S6 扩张后 14；写死值
+    #   会在新增动词时误红，且掩盖真实对齐结果）。
+    assert r["verbs"] == len(manifest["verbs"]) >= 4
 
 
 def test_execute_tier_rejected(manifest):

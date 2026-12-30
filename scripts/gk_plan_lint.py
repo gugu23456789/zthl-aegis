@@ -5,7 +5,7 @@
 对**计划文档**做机检，与 `plan-refinement`（LLM 质询层）对偶：
 质询层判语义（D5 单源 / D6 偏差），本层判**机检项**（锚点/编号/开关/消费者/判据可执行性）。
 
-依据：`references/plan-writing-safety-net.md`「七轨对位表」的『机检』列。
+依据：`references/plan-sdk.md`「七轨对位表」的『机检』列。
 实测口径：2026-09-14 12 臂实验的 18 条命中中，**11 条（61%）**只靠 `rg`/行比对/清单差集即可拦下。
 
 用法:
@@ -55,6 +55,8 @@ CHECK_PW_FORM_SUFFIX = "PW-FORM-SUFFIX"  # PW-12 形态清单后缀覆盖（.sea
 CHECK_VERSION = "L-VERSION"             # 口径：同一计划内 `DRAFT-<n>` 版本号唯一（多值 ⟹ 口径互斥）
 # ── PW-SN 增量（F3，2026-10-15）：**下发门预演** —— 防 task 下发失败（D §14.7 F-D 回流）──
 CHECK_PW_DISPATCH = "PW-DISPATCH"       # PW-13 下发门预演：语料可证 / 长串未证 / 语料不可读 / 状态域路由
+CHECK_PW_REFS = "PW-REFS"
+CHECK_VENUE = "L-VENUE"                # 顶会指挥棒（组合层）：venue_alignment 画像 + direction_id 登记核对
 
 _EXT = r"(?:py|sh|md|json|ts|js|tsx|txt|yaml|yml)"
 _RE_ANCHOR = re.compile(r"([A-Za-z0-9_./\\-]+\.%s):[#]?L?(\d+)(?:-L?(\d+))?" % _EXT)
@@ -470,11 +472,34 @@ def _check_anchor_symbol(doc, repo, index, def_index, findings):
                         "anchor_no_assertion")
 
 
+def _has_symbol_anchor(doc):
+    """文档是否含**符号锚**（裸 `sym:line` / `sym`（`:line`））—— `_build_def_index` 的唯一触发面。
+
+    2026-12-27（ECC-192DABBBB9BC）：这两个正则正是 `_check_anchor_symbol` 里**唯一**消费
+    `def_index` 的入口（`_verify_def_at`）的取锚面 ⟹ 二者均无命中时索引**不可能被读到**。
+    """
+    return bool(_RE_SYM_BAREB.search(doc) or _RE_SYM_ANCHOR.search(doc))
+
+
+def _def_index_for(doc, repo, def_index=None):
+    """惰性 def 索引：**无符号锚 ⟹ 不建**（原 `lint()` 无条件建，WSL 实测 7.7s / 2.8k 文件）。
+
+    索引内容与 `_build_def_index` 逐字一致（直接调用同一实现，不复制推导）；
+    调用方显式传入的 dict（含 `{}`）原样沿用 ⟹ 既有调用点行为不变。
+    """
+    if isinstance(def_index, dict):
+        return def_index
+    if not _has_symbol_anchor(doc):
+        return {}
+    return _build_def_index(repo)
+
+
 def check_anchor(doc, repo, index, findings, def_index=None):
     """F2：`file:line` 锚点须可解 + **断言自校验**（行号处字面值 == 断言）。
 
     仓内可定位 ⟹ 校验行范围（high）+ 行锚自校验（high）；不可定位 ⟹ 归为**外部引用**，
     按文件聚合为一条 info（外部依赖须显式声明，不得伪装成仓内锚）。
+    `def_index` 缺省（`None`）⟹ 由 `_def_index_for` **惰性**决定是否建索引（见该函数）。
     """
     seen = set()
     external = {}
@@ -496,7 +521,7 @@ def check_anchor(doc, repo, index, findings, def_index=None):
         _anchor_finding(findings, "info",
                         f"{rel}：{len(los)} 处仓内不可定位 ⟹ 外部/不可核引用"
                         f"（须声明外部依赖或改仓内锚）", "external_unresolvable")
-    _check_anchor_symbol(doc, repo, index, def_index or {}, findings)
+    _check_anchor_symbol(doc, repo, index, _def_index_for(doc, repo, def_index), findings)
 
 
 def check_assume(doc, findings):
@@ -514,17 +539,44 @@ def check_assume(doc, findings):
 
 _OUTSIDE_TEXT_CACHE = {}
 
+# 2026-12-27（ECC-192DABBBB9BC，L-SWITCH 性能）：开关名的可查语料**收窄到白名单**。
+# 判据是「本仓别处是否出现过该 `GK_*` 名字」—— 生产脚本 / CLI 总入口 / 参考正本 / 计划四类
+# 之外的目录（`docs/analysis` 回归留痕、数据语料）不是开关的**载体声明面** ⟹ 逐文件 open
+# 从 ~2.3k 降到百级。白名单**只**用于 `check_switch`；`check_pw_const`（PW-9）仍走
+# `_outside_text(roots=None)` 全仓语料（语义逐字不动）。
+_SWITCH_ROOTS = ("scripts", "gatekeeper-cli.sh", "references", "docs/plans")
 
-def _outside_text(repo, plan_path):
+
+def _iter_files_under(repo, roots, exts=None):
+    """只为 `roots`（仓内相对路径：文件或目录）产出文件 —— `_iter_files` 的白名单版。
+
+    目录递归复用 `_iter_files`（同一套 `_SKIP_DIRS` / `.venv*` 跳过口径，不复制推导）。
+    """
+    for rel in roots:
+        p = os.path.join(repo, rel)
+        if os.path.isfile(p):
+            if exts is None or p.endswith(tuple(exts)):
+                yield p
+            continue
+        if os.path.isdir(p):
+            for f in _iter_files(p, exts):
+                yield f
+
+
+def _outside_text(repo, plan_path, roots=None):
     """`.py/.sh/.json/.md` 正文并集（**排除本文档自身**）；同一次 lint 内只读一遍。
 
     `check_switch`（F4）与 `check_pw_const`（PW-9）的判据同为「本仓**别处**是否出现过该名字」
     ⟹ 共用同一份语料；原实现各自全仓读一遍（WSL `/mnt/c` 实测两遍合计 ≈50s，占单次 lint 八成）。
+    `roots`（可选，仓内相对路径白名单）：`None` = 全仓（PW-9 原语义）；传元组 ⟹ 只读这些子树
+    （见 `_SWITCH_ROOTS`）。缓存键带上 `roots` ⟹ 两种语料互不串味。
     """
-    key = (os.path.abspath(repo), os.path.abspath(plan_path))
+    key = (os.path.abspath(repo), os.path.abspath(plan_path), roots)
     if key not in _OUTSIDE_TEXT_CACHE:
         parts = []
-        for p in _iter_files(repo, (".py", ".sh", ".json", ".md")):
+        src = (_iter_files(repo, (".py", ".sh", ".json", ".md")) if roots is None
+               else _iter_files_under(repo, roots, (".py", ".sh", ".json", ".md")))
+        for p in src:
             if os.path.abspath(p) == key[1]:
                 continue
             try:
@@ -539,9 +591,20 @@ def check_switch(doc, plan_path, repo, findings):
     """F4：文档点名的新开关须①全仓可查 或 ②在 §6 开关表显式登记默认值。
 
     注意：**必须排除本文档自身**（否则文档里提一次即"命中" ⟹ 检查恒绿）。
+    2026-12-27（ECC-192DABBBB9BC）：先做**廉价预判**（文档内 `GK_*` 名字集合）—— 空集 ⟹
+    循环体一次都不执行 ⟹ 判据恒无命中，直接 return，不再为「无开关的计划」读语料
+    （WSL `/mnt/c` 实测该读取 19.9s，占单次 lint 七成）。
+    白名单（`_SWITCH_ROOTS`）只作**预筛**，不是判据：任一名字在白名单里 0 命中 ⟹ 回落到
+    **全仓**语料复核（`roots=None`）⟹ 判据逐字仍是「全仓（除本文档）0 命中 **且** §6 无登记」。
+    两路结论恒等：白名单里全命中 ⟹ 全仓必然也全命中（白名单 ⊂ 全仓）。
     """
-    blob = _outside_text(repo, plan_path)
-    for s in sorted(set(_RE_SWITCH.findall(doc))):
+    names = sorted(set(_RE_SWITCH.findall(doc)))
+    if not names:
+        return
+    blob = _outside_text(repo, plan_path, roots=_SWITCH_ROOTS)
+    if any(blob.count(s) <= 0 for s in names):
+        blob = _outside_text(repo, plan_path)   # 预筛不足以下结论 ⟹ 全仓复核（判据不变）
+    for s in names:
         # PW-1 豁免（Infra-3，2026-10-05）：标「拟设（+同批实装）」的回退 env **不报** ——
         # 该形态是**计划期声明**（载体与开关同批实装），非"新引入却漏给默认值"。
         if any((s in ln and "拟设" in ln) for ln in doc.splitlines()):
@@ -1118,6 +1181,266 @@ def check_pw_const(doc, plan_path, repo, findings):
                              "但仓内（除本文档）0 命中（PW-9）"))
 
 
+_REFS_MODES = {
+    "none": "none", "无": "none", "不需要": "none",
+    "fix-error": "fix-error", "修订错误": "fix-error",
+    "refresh-facts": "refresh-facts", "刷新事实块": "refresh-facts",
+    "merge": "merge", "合并": "merge",
+    "new": "new", "新增": "new",
+}
+_RE_MECH_FILE = re.compile(r"(?:gatekeeper-cli\.sh|scripts/(?!test_)[A-Za-z0-9_]+\.py)")
+_RE_REF_DOC = re.compile(r"references/[A-Za-z0-9_./-]+\.md")
+
+
+def _parse_refs_impact(raw):
+    """`refs_impact` META 值 ⟹ (entries, errors)。
+
+    语法：`<mode>[:<references/xxx.md>]` 多条目以 `;` 分隔，理由写在 `— ` 之后：
+        refs_impact: none — 纯测试改动
+        refs_impact: fix-error:references/a.md; refresh-facts:references/b.md — 说明
+    """
+    text = str(raw or "").strip().strip("`")
+    entries, errs = [], []
+    if not text:
+        return entries, errs
+    note = ""
+    m = re.match(r"^(.*?)(?:\s+[—–]\s+|\s+-\s+)(.+)$", text, re.DOTALL)
+    if m:
+        text, note = m.group(1).strip(), m.group(2).strip()
+    for item in re.split(r"[;；]", text):
+        item = item.strip().strip("`")
+        if not item:
+            continue
+        mode_raw, _, path = item.partition(":")
+        mode = _REFS_MODES.get(mode_raw.strip().lower())
+        if not mode:
+            errs.append("`refs_impact` 未知修改方式 `%s`（须 ∈ 无/fix-error/refresh-facts/merge/new）"
+                        % mode_raw.strip())
+            continue
+        entries.append({"mode": mode, "path": path.strip().strip("`"), "note": note})
+    return entries, errs
+
+
+def _mechanism_doc_set(repo):
+    """机制登记表里的正本路径集合；不可读 ⟹ None（fail-soft，不伪造结论）。"""
+    p = os.path.join(repo, "references", "mechanism-registry.json")
+    try:
+        with open(p, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return {str(m.get("doc") or "").lstrip("./") for m in data.get("mechanisms") or []}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _venue_direction_registered(direction_id, repo, findings, state_file=None):
+    """`direction_id` 是否**已登记**在组合（state `gate_data.paper_portfolio`）内 —— 组合层核对。
+
+    单源（禁第二实现）：组合读 `gk_paper_spec.load_portfolio_state`（checkpoint + WAL 生效视图）；
+    「active 方向」口径与 `gk_paper_spec.plan_links` 的 `DIRECTION_NOT_IN_PORTFOLIO` 同一条。
+    边界（**opt-in by presence**）：state 解析不到 / 读不出 / 组合键缺失或为空 ⟹ **零 finding**
+    （未启用组合治理的仓不该被新判据染红 ⟹ 存量计划零回归）；组合存在且方向不在 active ⟹ medium。
+    """
+    sf = state_file or _resolve_state_file(repo)
+    if not sf or not os.path.isfile(sf):
+        return
+    try:
+        import gk_paper_spec as _gps
+        portfolio = _gps.load_portfolio_state(sf)
+    except Exception:  # noqa: BLE001 — 模块/state 不可用 ⟹ fail-soft（不误伤）
+        return
+    rows = portfolio.get("directions") if isinstance(portfolio, dict) else None
+    dirs = [d for d in (rows or []) if isinstance(d, dict)]
+    if not dirs:
+        return   # 组合未启用 / 为空 ⟹ 无从核对（零 finding）
+    active = sorted({str(d.get("direction_id") or "").strip() for d in dirs
+                     if str(d.get("status") or "active") == "active"} - {""})
+    if direction_id in active:
+        return
+    findings.append((CHECK_VENUE, "medium",
+                     f"META `direction_id: {direction_id}` 未登记在组合"
+                     f"（`gate_data.paper_portfolio`）的 active 方向内 "
+                     f"⟹ `DIRECTION_NOT_IN_PORTFOLIO`（组合层 hedge 无从核对）；"
+                     f"可用方向：{', '.join(active) or '（无 active 方向）'}"))
+
+
+def check_venue_alignment(doc, repo, findings, state_file=None):
+    """L-VENUE（2026-12-22）：`venue_alignment` 指向的会议画像必须存在且信号可用。
+
+    判据（机制 = 顶会指挥棒·组合层）：
+      - META 无 `venue_alignment` ⟹ 零 finding（opt-in，存量计划零回归）；
+      - 值非法（非字符串/列表）⟹ high；
+      - 指向不存在的会议画像 ⟹ high `VENUE_ALIGNMENT_UNKNOWN`（列出可用会议）；
+      - 有 `venue_alignment` 但缺 `direction_id` ⟹ medium（方向未声明，组合层无从核对）；
+      - `direction_id` 非空但**未登记**在组合 ⟹ medium `DIRECTION_NOT_IN_PORTFOLIO`
+        （组合存在才判：`state_file` 缺省 ⟹ `_resolve_state_file(repo)` 单源解析，解析不到 ⟹ 零 finding）；
+      - 画像无 `preference_signals` ⟹ info（偏好信号缺失，对齐无从校验）；
+      - 画像信号**全部 expired** ⟹ info（指挥棒过期，须重新取证；不阻断）。
+    时间相关项只报 info，避免把 TTL 到期变成 CI 定时炸弹。
+    """
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gk_route_center import _parse_meta
+    except Exception:  # noqa: BLE001 — 解析器不可用 ⟹ fail-soft
+        return
+    meta = _parse_meta(doc) or {}
+    raw = meta.get("venue_alignment")
+    # 2026-12-22（指挥棒约束）：**技能自指的论文类计划**必须声明 venue_alignment；
+    # 他仓论文计划豁免（其会议口径随论文包走，不在本仓治理面）。
+    _pt = str(meta.get("project_type") or "").strip()
+    _tr = str(meta.get("target_repo") or "").strip().lower()
+    paper_self = _pt in ("paper", "paper-maintenance") and _tr in ("skill", "gatekeeper")
+    if raw is None or not str(raw).strip():
+        if paper_self:
+            findings.append((CHECK_VENUE, "high",
+                             "论文类技能仓计划须声明 META `venue_alignment`（顶会指挥棒约束；"
+                             "他仓论文计划豁免）"))
+        return
+    if isinstance(raw, str):
+        s = str(raw).strip()
+        if s.startswith("[") and s.endswith("]"):
+            s = s[1:-1]
+        vals = [x.strip().strip("'\"") for x in s.replace(",", " ").split() if x.strip()]
+    elif isinstance(raw, list):
+        vals = [str(x).strip() for x in raw if str(x).strip()]
+    else:
+        findings.append((CHECK_VENUE, "high",
+                         f"META `venue_alignment` 形态非法（须字符串或列表）：{raw!r}"))
+        return
+    if not vals:
+        findings.append((CHECK_VENUE, "high", "META `venue_alignment` 为空"))
+        return
+    vdir = os.path.join(repo, "references", "paper-venues")
+    available = sorted(x[:-5] for x in os.listdir(vdir)
+                       if x.endswith(".json")) if os.path.isdir(vdir) else []
+    _did = str(meta.get("direction_id") or "").strip()
+    if not _did:
+        findings.append((CHECK_VENUE, "medium",
+                         "有 `venue_alignment` 但缺 META `direction_id`（稿件/计划须归属一个方向，"
+                         "否则 hedge 组合层无从核对）"))
+    else:
+        # 2026-12-27（ECC-04057F2FD9D5）：非空**不等于**已登记 —— 须在组合里核一遍（禁第二实现）。
+        _venue_direction_registered(_did, repo, findings, state_file)
+    try:
+        import gk_paper_spec as _gps
+    except Exception:  # noqa: BLE001 — 模块不可用 ⟹ fail-soft
+        _gps = None
+    for v in vals:
+        p = os.path.join(vdir, v + ".json")
+        if not os.path.isfile(p):
+            findings.append((CHECK_VENUE, "high",
+                             f"`venue_alignment` 指向不存在的会议画像 `{v}`；可用：{', '.join(available) or '（无）'}"))
+            continue
+        try:
+            with open(p, encoding="utf-8") as fh:
+                prof = json.load(fh)
+        except (OSError, json.JSONDecodeError) as e:
+            findings.append((CHECK_VENUE, "high",
+                             f"会议画像不可读 `{v}`：{str(e)[:120]}"))
+            continue
+        # 2026-12-24（ECC-3F672B8D4392）：期刊口径提示 —— 无硬 deadline、审稿是 revise
+        # 循环、页数上限宽（与会议 8–18 页不同）。只报 info：口径提示，不阻断计划。
+        if str(prof.get("venue_type") or "") == "journal":
+            _pl = prof.get("page_limit")
+            _pl_txt = ("%s 页（期刊口径）" % _pl) if _pl is not None else "无统一上限（见 page_limit_note）"
+            findings.append((CHECK_VENUE, "info",
+                             f"期刊画像 `{v}`：页数上限 {_pl_txt}，"
+                             "无硬 deadline（按期出版），审稿是 revise 循环 ⟹ "
+                             "截止日期只作内部里程碑，须预留 revision 轮次"))
+        sigs = prof.get("preference_signals") or []
+        if not sigs:
+            findings.append((CHECK_VENUE, "info",
+                             f"会议画像 `{v}` 无 `preference_signals`：方向对齐无从校验（补信号后再引用）"))
+            continue
+        if _gps is not None:
+            statuses = [_gps.signal_status(s) for s in sigs]
+            if statuses and all(st == "expired" for st in statuses):
+                findings.append((CHECK_VENUE, "info",
+                                 f"会议画像 `{v}` 的偏好信号全部 expired：指挥棒过期，须重新取证"))
+
+
+def check_pw_refs_impact(doc, repo, findings):
+    """PW-14 参考正本影响声明（2026-11-17）。
+
+    判据：计划一旦触及**机制面**（`gatekeeper-cli.sh` 或非测试 `scripts/*.py`）或把
+    `references/*.md` 列入落刀点，META 就必须有 `refs_impact`，且逐条声明改法：
+    `无`（须附理由）/ `fix-error`（修订错误）/ `refresh-facts`（刷新事实块）/
+    `merge`（合并正本）/ `new`（新增正本）。
+    另判：幻影正本（high）、`new` 指已存在（medium）、`refresh-facts` 未登记或无事实块（medium）、
+    落刀点正本未覆盖（high）。
+    """
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gk_route_center import _parse_meta
+        meta = _parse_meta(doc) or {}
+    except Exception:  # noqa: BLE001 — 解析器不可用 ⟹ fail-soft
+        meta = {}
+    raw = meta.get("refs_impact")
+    mech = bool(_RE_MECH_FILE.search(doc))
+    landing_refs = []
+    for _ri, cell in _col_rows(doc, "落刀点"):
+        landing_refs += [m.group(0) for m in _RE_REF_DOC.finditer(cell)]
+    landing_refs = sorted({r.lstrip("./") for r in landing_refs})
+    if raw is None or not str(raw).strip():
+        if mech or landing_refs:
+            findings.append((CHECK_PW_REFS, "high",
+                             "缺 META `refs_impact`：计划触及机制面/参考正本，须声明改法"
+                             "（无 / fix-error / refresh-facts / merge / new）"))
+        return
+    entries, errs = _parse_refs_impact(raw)
+    for e in errs:
+        findings.append((CHECK_PW_REFS, "high", e))
+    if not entries:
+        findings.append((CHECK_PW_REFS, "high", "META `refs_impact` 无可解析条目"))
+        return
+    modes = [e["mode"] for e in entries]
+    if "none" in modes and len(entries) > 1:
+        findings.append((CHECK_PW_REFS, "high", "`refs_impact: 无` 不得与其它条目并存"))
+    if modes == ["none"] and not entries[0]["note"]:
+        findings.append((CHECK_PW_REFS, "medium", "`refs_impact: 无` 须附理由（`— 原因`）"))
+    declared = set()
+    for e in entries:
+        if e["mode"] == "none":
+            continue
+        rel = (e["path"] or "").lstrip("./")
+        if not rel:
+            findings.append((CHECK_PW_REFS, "high",
+                             "`refs_impact` 条目缺正本路径：%s" % e["mode"]))
+            continue
+        declared.add(rel)
+        if not (rel.startswith("references/") and rel.endswith(".md")):
+            findings.append((CHECK_PW_REFS, "medium",
+                             "`refs_impact` 目标须为 `references/*.md`：`%s`" % rel))
+            continue
+        p = os.path.join(repo, rel)
+        exists = os.path.isfile(p)
+        if e["mode"] == "new":
+            if exists:
+                findings.append((CHECK_PW_REFS, "medium",
+                                 "`new` 但正本已存在（应用 fix-error/merge/refresh-facts）：`%s`" % rel))
+            continue
+        if not exists:
+            findings.append((CHECK_PW_REFS, "high",
+                             "幻影正本（%s）：`%s` 不存在" % (e["mode"], rel)))
+            continue
+        if e["mode"] == "refresh-facts":
+            docs = _mechanism_doc_set(repo)
+            if docs is not None and rel not in docs:
+                findings.append((CHECK_PW_REFS, "medium",
+                                 "`refresh-facts` 目标未登记机制登记表：`%s`" % rel))
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    body = fh.read()
+            except OSError:
+                body = ""
+            if "<!-- GK-" not in body:
+                findings.append((CHECK_PW_REFS, "medium",
+                                 "`refresh-facts` 目标无 GK 事实块标记：`%s`" % rel))
+    for rel in landing_refs:
+        if rel not in declared:
+            findings.append((CHECK_PW_REFS, "high",
+                             "落刀点正本未在 `refs_impact` 声明：`%s`" % rel))
+
+
 def _iter_prod_text(repo, exts=(".py", ".sh")):
     """生产侧（**非测试**）文本并集 —— PW-10/PW-11 的判定语料。"""
     parts = []
@@ -1278,7 +1601,10 @@ def check_dispatch_readiness(plan, repo, findings, task="", source_docs=""):
         return
     try:
         import gk_route_center as rc
-        rs = rc.resolve_state(skill_dir=repo, extra_roots=[])
+        # ECC-CF5656FAAD53：计划声明的域必须**透传**进路由中枢（L4 1b 域解析步）——
+        #   缺省空 ⟹ 1b 不触发 ⟹ 只要 cwd/当前 state 不在目标域就恒 `source=current`
+        #   ⟹ 任何声明 `state_domain` 的计划恒 medium（实测把真实计划挡在 PW-SN 外）。
+        rs = rc.resolve_state(skill_dir=repo, extra_roots=[], domain=dom)
     except Exception as e:  # noqa: BLE001 — 路由中枢不可用 ⟹ 报「不可预演」
         findings.append((CHECK_PW_DISPATCH, "medium",
                          f"状态域路由预演不可执行（domain={dom}）：{e}（PW-13）"))
@@ -1298,6 +1624,13 @@ def check_dispatch_readiness(plan, repo, findings, task="", source_docs=""):
         findings.append((CHECK_PW_DISPATCH, "medium",
                          f"状态域路由预演：计划声明 `state_domain={dom}` 但默认路由未命中"
                          f"（source={src or '<none>'}）⟹ 下发落基 state / 组批退化{extra}（PW-13）"))
+    elif rs.get("error"):
+        # 域解析步**命中但失败**（STATE_DOMAIN_MISSING / TOKEN_INVALID / EXPLICIT_CONFLICT 等）：
+        #   不放宽成恒绿 —— 域 state 缺失/不可读 ⟹ 仍 medium 并指向 build-state（PW-13）。
+        findings.append((CHECK_PW_DISPATCH, "medium",
+                         f"状态域路由预演：计划声明 `state_domain={dom}` 但域 state 不可用"
+                         f"（source={src or '<none>'}，error={rs.get('error')}）"
+                         f"⟹ 下发落基 state / 组批退化；先建域化 state（build-state）（PW-13）"))
 
 
 def lint(plan, repo, stats=None, task="", source_docs=""):
@@ -1310,11 +1643,13 @@ def lint(plan, repo, stats=None, task="", source_docs=""):
     # 2026-11-01：全仓 basename 索引改**惰性**（§9-6 已有 `_lazy_index`，此处此前未接）——
     #   计划里的锚几乎都是仓内相对路径 ⟹ `_resolve_path` 直连 `isfile` 即命中 ⟹ 全仓 walk 可**完全省掉**。
     index = _lazy_index(repo)
-    def_index = _build_def_index(repo)
+    # 2026-12-27（ECC-192DABBBB9BC）：def 索引改**惰性**（判据与触发面见 `_def_index_for`）——
+    #   原实现在此无条件 `_build_def_index`（逐文件读全仓 `.py/.sh`，WSL 实测 7.7s）；
+    #   无符号锚的计划用不到它 ⟹ 交给 `check_anchor` 按需建（内容/排序/去重逐字同源）。
     _OUTSIDE_TEXT_CACHE.clear()   # 一次 lint 一份语料（防跨调用返回过期内容）
     findings = []
     _REPAIR_HINTS.clear()   # 2026-10-31：一轮 lint 一份清单（防跨调用累积）
-    check_anchor(doc, repo, index, findings, def_index)
+    check_anchor(doc, repo, index, findings)
     check_assume(doc, findings)
     check_switch(doc, plan, repo, findings)
     check_consumer(doc, repo, findings)
@@ -1324,12 +1659,16 @@ def lint(plan, repo, stats=None, task="", source_docs=""):
     check_plan_letter(doc, findings, plan)
     check_version(doc, findings)
     check_meta(doc, findings, plan)
+    # 2026-12-22：顶会指挥棒·venue_alignment（opt-in；时间项只报 info）。
+    check_venue_alignment(doc, repo, findings)
     check_symbol(doc, plan, repo, findings)
     check_pw_landing(doc, repo, index, findings)
     check_pw_bare_section(doc, findings)
     check_pw_landing_dup(doc, findings)
     check_pw_assume(doc, findings)
     check_pw_const(doc, plan, repo, findings)
+    # PW-14（2026-11-17）：参考正本影响声明 —— 改机制/正本必须声明改法。
+    check_pw_refs_impact(doc, repo, findings)
     # PW-10/11/12（2026-10-08）：幻影单源 / 只写不读 / 形态清单后缀覆盖（edit-budget §23 回流 L 类）。
     check_pw_write_impl(doc, plan, repo, findings)
     check_pw_write_only(doc, repo, findings)

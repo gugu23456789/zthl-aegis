@@ -17,8 +17,28 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import gk_host_paths
 import pre_tool_hook
 from pre_tool_hook import resolve_path
+
+
+# ── 2026-12-23（租约过期归因）：`_own_expired_lease` 只认**本会话**的过期槽 ──────────
+def test_own_expired_lease_identifies_own_slot(tmp_path):
+    """②（2026-12-23）：会话过期时须能指名「你自己的槽过期了」，而不是笼统「他人槽」。
+
+    判据：`claimed && !alive && lease.sid ∈ 本会话身份` ⟹ 返回该槽路径；他人过期槽 ⟹ 空串。
+    """
+    pd = tmp_path / "_pool" / "repo"
+    pd.mkdir(parents=True)
+    for i, sid in ((0, "me"), (1, "other")):
+        (pd / ("slot-%d.claim" % i)).write_text("", encoding="utf-8")
+        (pd / ("slot-%d.lease.json" % i)).write_text(
+            json.dumps({"slot": i, "state": "leased", "sid": sid,
+                        "ts_epoch": 1.0, "ttl_s": 1}), encoding="utf-8")
+    ptr = str(pd / "slot-1")
+    assert pre_tool_hook._own_expired_lease(ptr, ["me"]) == str(pd / "slot-0")
+    assert pre_tool_hook._own_expired_lease(ptr, ["nobody"]) == ""
+    assert pre_tool_hook._own_expired_lease("/not/a/pool/wt", ["me"]) == ""
 
 
 def run_hook_inline(stdin_data: dict) -> int:
@@ -189,11 +209,16 @@ class TestSessionIdentityWorktreeAnchor:
             "`_CALL_TARGET` 须先于身份计算（否则 token 兜底档拿不到目标路径）"
         assert "gk_session_identity" in src, "解析单源引用缺失"
 
-    def test_worktree_target_yields_token(self, monkeypatch):
-        """行为面：工作树内目标路径 ⟹ derive 出该 worktree leaf（与 CLI 侧同源）。"""
+    def test_worktree_target_yields_token(self, monkeypatch, tmp_path):
+        """行为面：工作树内目标路径 ⟹ derive 出该 worktree leaf（与 CLI 侧同源）。
+
+        根用「roots」注入（derive 的测试专用口）：源码里不得写死某台机器的用户目录 ——
+        公开导出面会把 C:/Users/<名> 与 /mnt/c/Users/<名> 匿名化成 <home>，写死即失效。
+        """
         import gk_session_identity as gsi
-        r = gsi.derive("<home>/.trae/worktrees/spz-gatekeeper-r-sequence/"
-                       "agent/session/7c1e2933/scripts/pre_tool_hook.py")
+        root = str(tmp_path / "wts")
+        r = gsi.derive(root + "/spz-gatekeeper-r-sequence/agent/session/7c1e2933/"
+                       "scripts/pre_tool_hook.py", roots=(root,))
         assert r["token"] == "7c1e2933" and r["source"] == "name"
 
 
@@ -606,9 +631,15 @@ class TestHSLSNWhitelist:
     修复：补扫 Windows 用户技能根 /mnt/c/Users/<user>/.trae(或-trae-cn)/skills。"""
 
     def test_installed_skills_real_includes_git_workflow(self):
-        """真实环境：白名单必须收录 git-workflow / spz-gatekeeper-r-sequence（修复目标）。"""
+        """真实环境：白名单必须收录 git-workflow / spz-gatekeeper-r-sequence（修复目标）。
+
+        该臂只在**本机有 .trae/skills 安装面**时有意义；公开 CI / 导出树没有该安装面 ⟹
+        白名单空集时 skip（构造面正确性由下面两条注入臂保证，判据不变）。
+        """
         import pre_tool_hook
         s = pre_tool_hook._hslsn_installed_skills()
+        if not s:
+            pytest.skip("本机无 .trae/skills 安装面（CI / 公开树）⟹ 该臂不适用")
         assert "git-workflow" in s, s
         assert "spz-gatekeeper-r-sequence" in s
 
@@ -1331,7 +1362,7 @@ class TestWslFamilyStory:
             "WSLENV=DEEPSEEK_API_KEY/u:MIMO_API_KEY/u wsl bash /mnt/c/x.sh") is None
 
     def test_w4_windows_path_warn(self):
-        hit = pre_tool_hook._blue_fat_fish_wsl_story("wsl bash <home>\\x.sh")
+        hit = pre_tool_hook._blue_fat_fish_wsl_story("wsl bash C:\\proj\\x.sh")
         assert hit is not None and hit[0] == "WARN" and "mnt" in hit[1]
 
     def test_w4_mnt_path_pass(self):
@@ -2036,9 +2067,9 @@ class TestTargetPathScope:
     def test_linked_gitdir_windows_form_vs_wsl_skill(self):
         """Windows 形态 gitdir（C:\\...）与 WSL 形态 skill 根必须互认（双侧形态归一）。"""
         assert pre_tool_hook._linked_gitdir_matches(
-            r"<home>\.trae\skills\spz-gatekeeper-r-sequence\.git\worktrees\wt-x",
-            r"<home>\.trae\worktrees\wt-x",
-            "<home>/.trae/skills/spz-gatekeeper-r-sequence") is True
+            r"C:\repo\.trae\skills\spz-gatekeeper-r-sequence\.git\worktrees\wt-x",
+            r"C:\repo\.trae\worktrees\wt-x",
+            "/mnt/c/repo/.trae/skills/spz-gatekeeper-r-sequence") is True
 
     def test_linked_gitdir_relative_resolves_against_worktree(self):
         """相对 gitdir（--relative-paths）按 worktree 根解析后必须命中。"""
@@ -2050,9 +2081,9 @@ class TestTargetPathScope:
     def test_linked_gitdir_case_and_dotdot_normalized(self):
         """Windows 面无大小写敏感 + `..` 必须归一后命中。"""
         assert pre_tool_hook._linked_gitdir_matches(
-            "<home>/.TRAE/../.trae/skills/SPZ-GATEKEEPER-R-SEQUENCE/.git/worktrees/WT-X",
-            "<home>/.trae/worktrees/wt-x",
-            "<home>/.trae/skills/spz-gatekeeper-r-sequence") is True
+            "/mnt/c/repo/.TRAE/../.trae/skills/SPZ-GATEKEEPER-R-SEQUENCE/.git/worktrees/WT-X",
+            "/mnt/c/repo/.trae/worktrees/wt-x",
+            "/mnt/c/repo/.trae/skills/spz-gatekeeper-r-sequence") is True
 
     def test_linked_gitdir_sibling_name_not_claimed(self):
         """目录边界：`spz-gatekeeper-r-sequence-x` 不得被前缀误命中。"""
@@ -3284,8 +3315,10 @@ class TestMcpEgressGate:
             assert code != 2, f"本地页面操作 {inner} 被误拦（exit={code}）"
 
 
-# 宿主配置根（机器根；沿用仓内 `DEV_WORKTREE_ROOTS` 同款「机器根硬编码」先例）。
-HOST_CFG_ROOT = "<home>/AppData/Roaming/Trae CN/User"
+# 宿主配置根（机器根）：**由单源派生**，禁写死用户名 —— 公开导出面会把 C:\Users\<名> /
+#   /mnt/c/Users/<名> 匿名化成 <home>，写死即与 hook 的派生根脱节（测试会恒红）。
+#   测试用 env GK_HOST_CONFIG_ROOTS 注入同一根，保证「测试输入」与「hook 判定」同源。
+HOST_CFG_ROOT = os.path.join(str(gk_host_paths.user_home()), "AppData", "Roaming", "Trae CN", "User")
 
 
 class TestHostConfigRoute:
@@ -3315,6 +3348,9 @@ class TestHostConfigRoute:
         st.write_text(json.dumps({"stage": "ECO-EDIT", "worktree": str(wt)}))
         monkeypatch.setattr(pre_tool_hook, "STATE_FILE", st)
         monkeypatch.setattr(pre_tool_hook, "_DEFAULT_STATE_PATHS", (str(st),))
+        # 宿主配置根**同源注入**：hook 的 _host_config_roots() 优先读该 env ⟹ 与本模块
+        #   HOST_CFG_ROOT 指向同一处，避免「测试按真实宿主路径构造、hook 按派生路径判定」脱节。
+        monkeypatch.setenv("GK_HOST_CONFIG_ROOTS", HOST_CFG_ROOT)
         return st
 
     @staticmethod
@@ -3376,7 +3412,7 @@ class TestHostConfigRoute:
         st = self._mk(tmp_path, monkeypatch)
         code = run_hook_inline({
             "tool_name": "Write", "cwd": "c:\\Users\\HP",
-            "tool_input": {"file_path": r"<home>\AppData\Roaming\Trae CN\User\mcp.json"},
+            "tool_input": {"file_path": HOST_CFG_ROOT.replace("/", "\\") + "\\mcp.json"},
         })
         aud = self._audit(st)
         assert code == 0, f"Windows 形态宿主 mcp.json 被拦（应放行）：exit={code}"
@@ -3923,3 +3959,77 @@ def test_raw_merge_escape_hatch():
     main = str(pre_tool_hook.SKILL_DIR)
     assert pre_tool_hook._git_merge_main_gate(
         "GK_ALLOW_RAW_MERGE=1 git -C %s merge feature" % main) is None
+
+
+# ── 2026-12-22：池槽指针 TTL/归属兜底（Gate 2 假绿修复）────────────────────────
+class TestPoolLeaseGate:
+    def test_pool_slot_requires_live_owned_lease(self, tmp_path):
+        pd = tmp_path / "_pool" / "repo"
+        pd.mkdir(parents=True)
+        slot = pd / "slot-0"
+        slot.mkdir()
+        lease = pd / "slot-0.lease.json"
+        claim = pd / "slot-0.claim"
+        # 无 claim/租约（free/orphan）：旧指针被拒
+        r = pre_tool_hook._pool_lease_gate(str(slot), ["sid-x"])
+        assert r and "no live lease" in r[0], r
+        # 本会话新鲜租约：放行
+        claim.write_text("", encoding="utf-8")
+        lease.write_text(json.dumps({
+            "slot": 0, "path": str(slot), "branch": "gk-pool/0", "state": "leased",
+            "sid": "sid-x", "session_branch": "agent/session/x", "ts": "t",
+            "ts_epoch": time.time(), "ttl_s": 3600}), encoding="utf-8")
+        assert pre_tool_hook._pool_lease_gate(str(slot), ["sid-x"]) is None
+        # 其他会话：block
+        r2 = pre_tool_hook._pool_lease_gate(str(slot), ["sid-y"])
+        assert r2 and "leased to session" in r2[0], r2
+        # 过期租约：block
+        d = json.loads(lease.read_text(encoding="utf-8"))
+        d["ts_epoch"] = 1.0
+        d["ttl_s"] = 1
+        lease.write_text(json.dumps(d), encoding="utf-8")
+        r3 = pre_tool_hook._pool_lease_gate(str(slot), ["sid-x"])
+        assert r3 and "no live lease" in r3[0], r3
+
+
+class TestSessionSlotResolve:
+    """2026-12-23：会话级槽解析（并发死锁根治，ECC-5C73 族）。"""
+
+    @staticmethod
+    def _mk(pd, i, sid, ts):
+        slot = pd / ("slot-%d" % i)
+        slot.mkdir(parents=True, exist_ok=True)
+        (pd / ("slot-%d.claim" % i)).write_text("", encoding="utf-8")
+        (pd / ("slot-%d.lease.json" % i)).write_text(json.dumps({
+            "slot": i, "path": str(slot), "branch": "gk-pool/%d" % i, "state": "leased",
+            "sid": sid, "session_branch": "agent/session/%s" % sid, "ts": "t",
+            "ts_epoch": ts, "ttl_s": 3600}), encoding="utf-8")
+        return slot
+
+    def test_resolves_own_slot_even_when_pointer_is_peer(self, tmp_path):
+        """指针在别人的槽 ⟹ 仍解析出本会话槽（原实现会直接按指针判越权）。"""
+        pd = tmp_path / "_pool" / "repo"
+        pd.mkdir(parents=True)
+        self._mk(pd, 0, "sid-me", time.time())
+        self._mk(pd, 1, "sid-other", time.time())
+        got = pre_tool_hook._resolve_session_worktree(str(pd / "slot-1"), ["sid-me"], ())
+        assert got == str(pd / "slot-0")
+
+    def test_latest_lease_wins_when_sid_holds_two_slots(self, tmp_path):
+        pd = tmp_path / "_pool" / "repo"
+        pd.mkdir(parents=True)
+        self._mk(pd, 0, "sid-me", time.time() - 100)
+        self._mk(pd, 2, "sid-me", time.time())
+        got = pre_tool_hook._resolve_session_worktree(str(pd / "slot-0"), ["sid-me"], ())
+        assert got == str(pd / "slot-2")
+
+    def test_fallback_when_no_lease_matches(self, tmp_path):
+        pd = tmp_path / "_pool" / "repo"
+        pd.mkdir(parents=True)
+        self._mk(pd, 1, "sid-other", time.time())
+        assert pre_tool_hook._resolve_session_worktree(
+            str(pd / "slot-1"), ["sid-me"], ()) == str(pd / "slot-1")
+
+    def test_non_pool_path_unchanged(self, tmp_path):
+        assert pre_tool_hook._resolve_session_worktree(
+            str(tmp_path / "plain"), ["sid-me"], ()) == str(tmp_path / "plain")

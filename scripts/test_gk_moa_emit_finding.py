@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Infra-1a 红先臂：MoA 聚合落 ecc-finding（跨轮收敛比对的前置）。
 
-正本：`references/convergence-evaluator.md`（拟建，**禁放 docs/plans**）。
+正本：`references/review-defense.md`（拟建，**禁放 docs/plans**）。
 关联：`ECC-1F540718AEE5`（审查轮次不收敛空转 → RCA 早停）。
 
 判据（HEAD 必红 —— `emit_aggregate_finding` 尚不存在）：

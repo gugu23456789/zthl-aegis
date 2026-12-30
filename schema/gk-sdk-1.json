@@ -1,34 +1,517 @@
 {
   "schema": "gk-sdk/1",
-  "notes": "R14/R16：动词 ↔ _CMD_REG 门级/副作用白名单；无注册条目者必须声明 sdk-readonly 审计面。",
+  "notes": "R14/R16：动词 ↔ _CMD_REG 门级/副作用白名单；无注册条目者必须声明 sdk-readonly 审计面。本文件同时是请求/响应结构单源（S1）；x-source 用符号锚（path::symbol），禁行号绑定。",
+  "error_codes": [
+    "INVALID_REQUEST",
+    "UNKNOWN_VERB",
+    "STATE_UNAVAILABLE",
+    "GATE_REQUIRED",
+    "TIMEOUT",
+    "RESOURCE_LIMIT",
+    "INTERNAL"
+  ],
+  "envelope_required": [
+    "ok",
+    "verb",
+    "tier",
+    "data",
+    "error",
+    "evidence_id",
+    "request_id"
+  ],
   "verbs": {
+    "test.gate.run": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_test_gate.py::cmd_run",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "state_write",
+      "request": {
+        "required": [
+          "mode"
+        ],
+        "optional": [
+          "files",
+          "budget_s",
+          "refresh"
+        ],
+        "types": {
+          "mode": "string",
+          "files": "array",
+          "budget_s": "number",
+          "refresh": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "verdict"
+        ],
+        "types": {
+          "verdict": "string",
+          "wall_s": "number",
+          "budget_s": "number"
+        }
+      }
+    },
+    "test.gate.status": {
+      "tier": "read",
+      "x-source": "scripts/gk_test_gate.py::_latest",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [],
+        "types": {
+          "verdict": "string",
+          "wall_s": "number"
+        }
+      }
+    },
+    "test.gate.budget": {
+      "tier": "read",
+      "x-source": "scripts/gk_test_gate.py::cmd_budget",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [
+          "default_budget_s"
+        ],
+        "types": {
+          "default_budget_s": "number",
+          "headroom_s": "number"
+        }
+      }
+    },
     "state.get": {
       "tier": "read",
-      "x-source": "scripts/gk_state_query.py:96 main",
+      "x-source": "scripts/gk_state_query.py::main",
       "x-cli": "state",
       "x-audit": "registry",
-      "x-side-effects": "none"
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "path"
+        ],
+        "optional": [
+          "state_file"
+        ],
+        "types": {
+          "path": "string",
+          "state_file": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "value"
+        ],
+        "types": {
+          "value": "any"
+        }
+      }
     },
     "finding.list": {
       "tier": "read",
-      "x-source": "scripts/gk_finding.py:593 load_findings_union",
+      "x-source": "scripts/gk_finding.py::load_findings_union",
       "x-cli": "finding",
       "x-audit": "registry-readonly-subcommand",
-      "x-side-effects": "none"
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [
+          "status",
+          "state_file"
+        ],
+        "types": {
+          "status": "string",
+          "state_file": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "findings"
+        ],
+        "types": {
+          "findings": "array"
+        }
+      }
     },
     "plan.lint": {
       "tier": "evaluate",
-      "x-source": "scripts/gk_plan_lint.py:1295 lint",
+      "x-source": "scripts/gk_plan_lint.py::lint",
       "x-cli": "plan-lint",
       "x-audit": "registry",
-      "x-side-effects": "none"
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "plan"
+        ],
+        "optional": [
+          "repo"
+        ],
+        "types": {
+          "plan": "string",
+          "repo": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "findings"
+        ],
+        "types": {
+          "findings": "array"
+        }
+      }
     },
     "repo_index.check": {
       "tier": "evaluate",
-      "x-source": "scripts/gk_release_preflight.py:263 repo_index_check",
+      "x-source": "scripts/gk_release_preflight.py::repo_index_check",
       "x-cli": null,
       "x-audit": "sdk-readonly",
-      "x-side-effects": "none"
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [
+          "repo"
+        ],
+        "types": {
+          "repo": "string"
+        }
+      },
+      "response": {
+        "data_required": [],
+        "types": {}
+      }
+    },
+    "release.preflight": {
+      "tier": "propose",
+      "x-source": "scripts/gk_release_preflight.py::run_all",
+      "x-cli": "release-check",
+      "x-audit": "registry",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [
+          "result"
+        ],
+        "types": {
+          "result": "object"
+        }
+      }
+    },
+    "key.rotate.propose": {
+      "tier": "propose",
+      "x-source": "scripts/gk_key_meta.py::main",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [
+          "proposal"
+        ],
+        "types": {
+          "proposal": "object"
+        }
+      },
+      "x-status": "unwired"
+    },
+    "chain.plan": {
+      "tier": "propose",
+      "x-source": "scripts/gk_chain.py::run_chain",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "name"
+        ],
+        "optional": [
+          "steps"
+        ],
+        "types": {
+          "name": "string",
+          "steps": "array"
+        }
+      },
+      "response": {
+        "data_required": [
+          "result"
+        ],
+        "types": {
+          "result": "object"
+        }
+      }
+    },
+    "review.aggregate": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_moa_aggregate.py::cluster_references",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "rows"
+        ],
+        "optional": [],
+        "types": {
+          "rows": "array"
+        }
+      },
+      "response": {
+        "data_required": [
+          "clusters",
+          "consensus",
+          "dispersion"
+        ],
+        "types": {
+          "clusters": "array",
+          "consensus": "object",
+          "dispersion": "object"
+        }
+      }
+    },
+    "paper.venue.signals": {
+      "tier": "read",
+      "x-source": "scripts/gk_paper_spec.py::signals_digest",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [
+          "venues"
+        ],
+        "types": {
+          "venues": "object"
+        }
+      }
+    },
+    "portfolio.hedge": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_paper_spec.py::hedge",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "portfolio"
+        ],
+        "optional": [],
+        "types": {
+          "portfolio": "object"
+        }
+      },
+      "response": {
+        "data_required": [
+          "verdict",
+          "fails"
+        ],
+        "types": {
+          "verdict": "string",
+          "fails": "array"
+        }
+      }
+    },
+    "capabilities": {
+      "tier": "read",
+      "x-source": "scripts/gk_sdk_schema.py::capabilities_payload",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [],
+        "types": {}
+      },
+      "response": {
+        "data_required": [
+          "schema_version",
+          "verbs",
+          "features"
+        ],
+        "types": {
+          "schema_version": "string",
+          "verbs": "array",
+          "features": "object"
+        }
+      }
+    },
+    "evidence.get": {
+      "tier": "read",
+      "x-source": "scripts/gk_sdk_log.py::find_evidence",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [
+          "request_id",
+          "evidence_id"
+        ],
+        "types": {
+          "request_id": "string",
+          "evidence_id": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "record"
+        ],
+        "types": {
+          "record": "object",
+          "matches": "int"
+        }
+      }
+    },
+    "project.review.score": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_project_review.py::review",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "repo",
+          "profile"
+        ],
+        "optional": [
+          "manifest"
+        ],
+        "types": {
+          "repo": "string",
+          "profile": "string",
+          "manifest": "object"
+        }
+      },
+      "response": {
+        "data_required": [
+          "result"
+        ],
+        "types": {
+          "result": "object"
+        }
+      }
+    },
+    "project.review.calibrate": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_project_review_calibrate.py::run",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "dataset",
+          "profile"
+        ],
+        "optional": [],
+        "types": {
+          "dataset": "string",
+          "profile": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "result"
+        ],
+        "types": {
+          "result": "object"
+        }
+      }
+    },
+    "paper.review.machine_checks": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_paper_review.py::run_machine_checks",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [
+          "venue",
+          "papers_dir"
+        ],
+        "optional": [],
+        "types": {
+          "venue": "string",
+          "papers_dir": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "checks"
+        ],
+        "types": {
+          "checks": "object"
+        }
+      }
+    },
+    "xplat.audit": {
+      "tier": "evaluate",
+      "x-source": "scripts/gk_xplat_audit.py::audit",
+      "x-cli": null,
+      "x-audit": "sdk-readonly",
+      "x-side-effects": "none",
+      "request": {
+        "required": [],
+        "optional": [
+          "skill_dir"
+        ],
+        "types": {
+          "skill_dir": "string"
+        }
+      },
+      "response": {
+        "data_required": [
+          "ok",
+          "violations",
+          "warnings",
+          "stats"
+        ],
+        "types": {
+          "ok": "bool",
+          "violations": "array",
+          "warnings": "array",
+          "stats": "object"
+        }
+      }
     }
-  }
+  },
+  "envelope_types": {
+    "ok": "bool",
+    "verb": "string",
+    "tier": "string",
+    "data": "object|null",
+    "error": "string|null",
+    "evidence_id": "string",
+    "request_id": "string"
+  },
+  "envelope_patterns": {
+    "evidence_id": "^[0-9a-f]{16}$",
+    "request_id": "^.{1,64}$"
+  },
+  "x_status_allowed": [
+    "unwired"
+  ]
 }

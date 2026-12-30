@@ -54,3 +54,22 @@ def test_fetch_failure_is_named_and_nonzero(tmp_path, monkeypatch, capsys):
     assert R.main() == 1
     out = _out(capsys)
     assert out["ok"] is False and out["error"].startswith("fetch_failed")
+
+
+def test_falls_back_to_mirror_when_official_unreachable(tmp_path, monkeypatch, capsys):
+    """本机 WSL 直连 huggingface.co 不可达 ⟹ 必须回退 hf-mirror（2026-12-21）。"""
+    _setup(tmp_path, monkeypatch)
+    monkeypatch.delenv("HF_ENDPOINT", raising=False)
+    seen = []
+
+    def _fetch(url, *a, **k):
+        seen.append(url)
+        if "huggingface.co" in url:
+            raise urllib.error.URLError("timed out")
+        return [{"id": "deepseek-ai/DeepSeek-V4", "lastModified": "2026-01-01T00:00:00Z"}]
+
+    monkeypatch.setattr(R, "_fetch", _fetch)
+    assert R.main() == 0
+    out = _out(capsys)
+    assert out["ok"] is True and "hf-mirror.com" in out["source"]
+    assert any("hf-mirror.com" in u for u in seen)

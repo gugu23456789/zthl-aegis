@@ -4,6 +4,7 @@
 纪律：只测**行为**（退出码 + 子进程确实死掉），运行总时长 < 10s；内存闸用纯函数判定，
 不伪造系统读数（跨进程无法 monkeypatch）。
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -103,3 +104,48 @@ def test_cli_parses_flags(monkeypatch):
     assert seen["argv"] == ["echo", "hi"]
     assert (seen["wall_s"], seen["idle_s"], seen["min_free_mb"], seen["interval_s"]) == (
         5.0, 2.0, 300, 0.5)
+
+
+# ── 心跳（2026-12-03）：慢但活着不误杀；真停更即杀并打印错误码 ────────────────
+def test_heartbeat_keeps_slow_child_alive(tmp_path):
+    """子进程持续更新心跳 ⟹ `--idle` 不得误杀（返回子进程码 0）。"""
+    hb = tmp_path / "hb"
+    code = ("import time, pathlib\n"
+            "p = pathlib.Path(%r)\n"
+            "for _ in range(8):\n"
+            "    p.write_text('{\"nodeid\":\"x::y\"}')\n"
+            "    time.sleep(0.3)\n" % str(hb))
+    rc = wd.run([sys.executable, "-c", code], wall_s=30, idle_s=1, min_free_mb=0,
+                interval_s=0.2, heartbeat_base=str(hb))
+    assert rc == 0
+
+
+def test_idle_kills_and_prints_exit_code(tmp_path, capsys):
+    """心跳停更 ⟹ 击杀 + `EXIT_CODE=137` + 最后 nodeid（自动终止的可诊断性）。"""
+    hb = tmp_path / "hb"
+    hb.write_text('{"nodeid": "scripts/test_x.py::test_hang"}\n', encoding="utf-8")
+    old = time.time() - 60
+    os.utime(hb, (old, old))
+    rc = wd.run(_sleep(30), wall_s=60, idle_s=0.5, min_free_mb=0, interval_s=0.2,
+                heartbeat_base=str(hb))
+    err = capsys.readouterr().err
+    assert rc == wd.RC_KILLED
+    assert "EXIT_CODE=137" in err
+    assert "last_nodeid=scripts/test_x.py::test_hang" in err
+
+
+def test_stall_per_test_kills_same_nodeid(tmp_path, capsys):
+    """同一 nodeid 心跳超过 stall 阈值 ⟹ 判 `stall` + `EXIT_CODE=124` + last_nodeid。"""
+    hb = tmp_path / "hb"
+    child = [sys.executable, "-c",
+             ("import time, pathlib\n"
+              "p = pathlib.Path(%r)\n"
+              "for _ in range(30):\n"
+              "    p.write_text('{\"nodeid\":\"scripts/test_x.py::test_slow\"}')\n"
+              "    time.sleep(0.2)\n") % str(hb)]
+    rc = wd.run(child, wall_s=60, idle_s=0, min_free_mb=0, interval_s=0.2,
+                heartbeat_base=str(hb), stall_s=1)
+    err = capsys.readouterr().err
+    assert rc == wd.RC_TIMEOUT
+    assert "reason=stall" in err and "EXIT_CODE=124" in err
+    assert "last_nodeid=scripts/test_x.py::test_slow" in err

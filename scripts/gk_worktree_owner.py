@@ -176,6 +176,63 @@ def claim_fresh(cl: dict) -> bool:
         return False
 
 
+def token_only_claim(cl: dict, worktree) -> bool:
+    """存量迁移判据：**纯路径 token 认领**（无 `allocated_sid`、ids 全 = 槽名）。
+
+    P0 收尾（2026-11-17，计划 §1.1「槽标签永不进身份集」）：池槽路径 token（`slot-N`）
+    是**路径身份**不是会话身份。旧版 `claim()` 把 `slot-N` 写成唯一 owner ⟹ 真实会话
+    （sid 恒为 hex）永远匹配不上，归属闸把本会话判成外人（实测 2026-11-17 16:34）。
+    本判据只对**池槽**生效；`agent/session/<leaf>` 形态的 token 本身即会话号，维持原语义。
+    """
+    if not cl or cl.get("allocated_sid"):
+        return False
+    p = str(worktree or cl.get("worktree") or "")
+    if "/_pool/" not in p.replace("\\", "/"):
+        return False
+    ids = [str(x) for x in (cl.get("ids") or []) if str(x or "").strip()]
+    base = Path(_norm(p)).name if p else ""
+    return bool(ids) and all(x == base for x in ids)
+
+
+def migrate_token_only_claims(root, apply: bool = False) -> dict:
+    """存量 claim 迁移（P0 收尾）：把池槽上的纯路径 token 认领**作废为可重新认领**。
+
+    `root` = **claims 根**（通常 `<repo>/.git/worktrees`；认领文件在 `<gitdir>/gk-owner.json`，
+    不在池目录内）。只改元数据（**不碰工作树内容**）；`apply=False` 为 dry-run。
+    作废形态：`ids=[]`、`allocated_sid=""`、`ts_epoch=0`（过期 ⟹ 下一次写者按正常路径
+    首写认领并补 `allocated_sid`），保留 `legacy_token_only_migrated` 与原始 `worktree` 供审计。
+    """
+    root = Path(_norm(str(root or "")))
+    out = {"ok": True, "apply": bool(apply), "root": str(root),
+           "scanned": 0, "migrated": [], "skipped": []}
+    if not root.exists():
+        return {"ok": False, "error": "ROOT_NOT_FOUND", "root": str(root)}
+    for p in sorted(root.rglob(CLAIM_NAME)):
+        out["scanned"] += 1
+        try:
+            cl = json.loads(p.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            out["skipped"].append({"path": str(p), "reason": "unreadable"})
+            continue
+        if not isinstance(cl, dict) or not token_only_claim(cl, cl.get("worktree") or ""):
+            out["skipped"].append({"path": str(p), "reason": "not_token_only"})
+            continue
+        out["migrated"].append({"path": str(p), "worktree": cl.get("worktree") or "",
+                                "was_ids": cl.get("ids") or []})
+        if not apply:
+            continue
+        cl.update({"ids": [], "allocated_sid": "", "ts_epoch": 0,
+                   "legacy_token_only_migrated": True})
+        tmp = p.with_name(p.name + ".tmp")
+        try:
+            tmp.write_text(json.dumps(cl, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, p)
+        except OSError as e:
+            out["ok"] = False
+            out["skipped"].append({"path": str(p), "reason": "write_failed: %s" % str(e)[:120]})
+    return out
+
+
 def allocated_sid(path) -> str:
     """该 worktree **新鲜认领**里的分配 sid（无认领 / 过期 ⟹ 空串）。
 
@@ -304,6 +361,13 @@ def check(path, caller_ids, roots=None, autoclaim: bool = True) -> dict:
         loc.update({"decision": "allow", "reason": "not_a_dev_worktree"})
         return loc
     cl = read_claim(loc["worktree"])
+    # P0 收尾（2026-11-17）：池槽上的**纯路径 token 认领**不构成归属 —— 视同无认领，
+    #   交由 lease/租约链判定；并留 `legacy_token_only_claim` 供审计（迁移入口见
+    #   `migrate_token_only_claims` / `migrate-claims --root … --apply`）。
+    _tok_only = claim_fresh(cl) and token_only_claim(cl, loc["worktree"])
+    if _tok_only:
+        loc["legacy_token_only_claim"] = True
+        loc["claim_legacy_ids"] = list(cl.get("ids") or [])
 
     def _allow(reason):
         # 池槽：**编辑即续期**（节流 ttl/2）—— E5 只该收「崩溃/遗忘」的槽，不该收活跃会话。
@@ -314,13 +378,15 @@ def check(path, caller_ids, roots=None, autoclaim: bool = True) -> dict:
         loc.update({"decision": "allow", "reason": reason})
         return loc
 
-    if claim_fresh(cl):
+    if claim_fresh(cl) and not _tok_only:
         owners = [str(x) for x in (cl.get("ids") or [])]
         # 2026-11-12（会话身份隔离）：**路径 token 不得给外来会话救场**。
         #   病象：claim 里同时有 `payload-sid` 与路径 token ⟹ 外人只要派生出该路径 token
         #   （目标落在该 worktree / 读到别人的别名）就被判 owner_match，两个 chat 同写一棵树。
         #   处置：有会话级 id 时，从 owner 集里剔除路径 token；只有**纯路径 token 的 legacy claim**
         #   （无任何会话 id）才保留原语义（人工排障 / 老账迁移面）。
+        # 2026-11-17（P0 收尾）：池槽的纯 token legacy claim 已在上方被排除（`_tok_only`），
+        #   不再进入本分支 —— 槽标签永不构成 owner 身份。
         path_tok = str(loc.get("owner") or "")
         session_owners = [x for x in owners if x != path_tok]
         if session_owners:
@@ -340,10 +406,15 @@ def check(path, caller_ids, roots=None, autoclaim: bool = True) -> dict:
                               % ("/".join(owners) or "-", "/".join(ids) or "-")})
         return loc
     owners = []
-    if loc["owner"]:
+    _is_pool = "/_pool/" in loc["worktree"] + "/"
+    # 2026-11-17（P0 收尾）：池槽路径 token（`slot-N`）**永不**进 owner 集 —— 槽标签是
+    #   路径身份，不是会话身份；槽的归属只认「新鲜租约 sid / 显式认领」。
+    if loc["owner"] and not _is_pool:
         owners.append(loc["owner"])
-    if "/_pool/" in loc["worktree"] + "/":
-        owners += [x for x in _pool_owner_ids(loc["worktree"]) if x not in owners]
+    if _is_pool:
+        _slot_label = Path(_norm(loc["worktree"])).name
+        owners += [x for x in _pool_owner_ids(loc["worktree"])
+                   if x != _slot_label and x not in owners]
     loc["claim"] = owners
     if not owners:
         loc.update({"decision": "allow", "reason": "owner_unknown"})
@@ -509,10 +580,11 @@ def main(argv=None) -> int:
         print("usage: locate --path <p> | check --path <p> (--sid <id>|--cwd <d>)... | "
               "claim --path <p> --sid <id> | allocated --path <p> | "
               "marker --dir <skill> --cwd <d> [--ttl N] | "
-              "callers --cwd <d> | whoami --cwd <p>")
+              "callers --cwd <d> | whoami --cwd <p> | "
+              "migrate-claims --root <claims-root> [--apply]")
         return 2
     cmd, path, cwd, sids, force = argv[0], "", "", [], False
-    skill_dir, ttl = "", 1800.0
+    skill_dir, ttl, root, apply = "", 1800.0, "", False
     i = 1
     while i < len(argv):
         a = argv[i]
@@ -536,6 +608,11 @@ def main(argv=None) -> int:
         elif a == "--sid" and i + 1 < len(argv):
             sids.append(argv[i + 1])
             i += 2
+        elif a == "--root" and i + 1 < len(argv):
+            root = argv[i + 1]
+            i += 2
+        elif a == "--apply":
+            apply, i = True, i + 1
         else:
             print(json.dumps({"ok": False, "error": "unknown arg: %r" % a}, ensure_ascii=False))
             return 2
@@ -569,6 +646,8 @@ def main(argv=None) -> int:
         elif cmd == "check":
             ids = caller_identities(cwd, sids) if cwd else sids
             out = check(path, ids)
+        elif cmd == "migrate-claims":
+            out = migrate_token_only_claims(root, apply=apply)
         else:
             print(json.dumps({"ok": False, "error": "unknown cmd: %r" % cmd}, ensure_ascii=False))
             return 2

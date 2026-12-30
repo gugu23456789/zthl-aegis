@@ -16,6 +16,21 @@
       "scope": "local",
       "cap": ["exec"],
       "tools": ["execute_command", "ssh_execute"]
+    },
+    {
+      "_note": "2026-12-27（S7）：gk-sdk/1 本机 stdio 透传桥（scripts/gk_sdk_mcp_bridge.py）；工具名由 gk_mcp_loader.sdk_read_tools() 自 schema verbs 自动派生（下方列表与 schema 同步）；integrity 填该脚本本机 sha512-<hex>。",
+      "server": "gk-sdk",
+      "version": "gk-sdk/1",
+      "integrity": "REPLACE_ME",
+      "scope": "local",
+      "cap": ["read"],
+      "tools": ["gk_capabilities", "gk_chain_plan", "gk_evidence_get", "gk_finding_list",
+                "gk_key_rotate_propose", "gk_paper_review_machine_checks",
+                "gk_paper_venue_signals", "gk_plan_lint", "gk_portfolio_hedge",
+                "gk_project_review_calibrate", "gk_project_review_score",
+                "gk_release_preflight", "gk_repo_index_check", "gk_review_aggregate",
+                "gk_state_get", "gk_test_gate_budget", "gk_test_gate_run",
+                "gk_test_gate_status", "gk_xplat_audit"]
     }
   ]
 }

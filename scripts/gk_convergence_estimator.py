@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T2 收敛评估器（**数学核**；单一事实源 = `references/convergence-evaluator.md` —— 机制正本，**禁放 docs/plans**）。
+"""T2 收敛评估器（**数学核**；单一事实源 = `references/review-defense.md` —— 机制正本，**禁放 docs/plans**）。
 
 **口径（2026-09-14 用户裁定：F-REV-62 → 候选 (iii-a) 去重 fid + 候选 (i) stock 比）**：
 

@@ -57,17 +57,16 @@ from pathlib import Path
 
 # state 命名形态的**单一权威**（artifact/旁挂件剔除口径，禁第二份；见 `_collect_state_files`）
 from gk_state_forms import BASE_NAME, is_artifact_name
+from gk_host_paths import dev_worktree_roots
 
 DEFAULT_SKILL = Path(__file__).resolve().parent.parent
 SKILL_MARKER = "/skills/spz-gatekeeper-r-sequence"
 
 # 开发 worktree 根（2026-09-01 扩展：IDE 受控 worktree 树，worktree 隔离 state 合法归属）
 # 规范形式（/ 分隔、无尾斜杠；_norm() 后 startswith 匹配）
-DEV_WORKTREE_ROOTS = (
-    "<home>/.trae/worktrees/",          # WSL 视角（当前 R7.1 worktree 实际位置）
-    "c:/users/hp/.trae/worktrees/",              # Windows 视角
-    "/root/.config/superpowers/worktrees/",      # WSL 沙箱 worktree 根（SKILL.md 常量）
-)
+# P2（2026-11-18）：去硬编码用户 —— 派生单源 = `gk_host_paths.dev_worktree_roots()`；
+#   `gk_route_center` 复用同一函数（禁第二白名单），env `GK_DEV_WORKTREE_ROOTS` 可覆盖。
+DEV_WORKTREE_ROOTS = dev_worktree_roots()
 
 # Phase 7b (2026-08-23): plan 指针 TTL（对齐 CLI 启动级 TTL 阈值 24h）
 POINTER_TTL_SECONDS = 24 * 3600

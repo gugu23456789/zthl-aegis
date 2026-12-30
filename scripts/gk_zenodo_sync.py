@@ -24,10 +24,12 @@ Concept DOI 只指向 **Zenodo 上的最新版本**，不会随 GitHub Release �
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import sys
 import urllib.error
+import time
 import urllib.request
 import uuid
 
@@ -35,26 +37,53 @@ API = "https://zenodo.org/api"
 BASE_FILES = ("SHA256SUMS", "PROVENANCE.json", "SBOM.cdx.json", "release-manifest.json")
 
 
-def _req(method, url, token=None, body=None, headers=None, timeout=120):
-    """单点 HTTP：返回 (status, 解析后的 JSON 或原文)。非 2xx 不抛，交给调用方判定。"""
+# 2026-12-30（v1.0.0 发布事故）：上传 zip 时 Zenodo 前置 nginx 回 504 Gateway Time-out
+#   （134s），_req 无重试 ⟹ 一次瞬时网关超时把整个发布判死，连 sync-main 都被跳过。
+#   网关超时/限流是**瞬时**故障，必须退避重试；上传还要单独给长超时（默认 120s 不够）。
+_RETRY_STATUSES = (429, 502, 503, 504)
+_RETRIES = 3                       # 幂等请求：首次 + 3 次重试
+_BACKOFF_S = (15, 45, 90)
+_UPLOAD_TIMEOUT = 600               # 上传 zip 的长超时（秒）
+_UPLOAD_RETRIES = 3                 # 单个附件失败后的查重重试轮数
+_REQUEST_TIMEOUT = 120
+
+
+def _req(method, url, token=None, body=None, headers=None, timeout=None, retries=None):
+    """单点 HTTP：返回 (status, 解析后的 JSON 或原文)。非 2xx 不抛，交给调用方判定。
+
+    对 429/502/503/504 与连接层异常做退避重试（幂等方法安全；上传由调用点先查重）。
+    """
     h = {"Accept": "application/json"}
     h.update(headers or {})
     if token:
         h["Authorization"] = "Bearer %s" % token
-    req = urllib.request.Request(url, data=body, headers=h, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read().decode("utf-8", "replace")
-            try:
-                return r.status, json.loads(raw)
-            except ValueError:
-                return r.status, raw
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
+    tmo = _REQUEST_TIMEOUT if timeout is None else timeout
+    tries = max(1, (_RETRIES + 1) if retries is None else retries)
+    last = (0, "")
+    for i in range(tries):
+        req = urllib.request.Request(url, data=body, headers=h, method=method)
         try:
-            return e.code, json.loads(raw)
-        except ValueError:
-            return e.code, raw
+            with urllib.request.urlopen(req, timeout=tmo) as r:
+                raw = r.read().decode("utf-8", "replace")
+                try:
+                    return r.status, json.loads(raw)
+                except ValueError:
+                    return r.status, raw
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            try:
+                obj = json.loads(raw)
+            except ValueError:
+                obj = raw
+            last = (e.code, obj)
+            if e.code not in _RETRY_STATUSES or i == tries - 1:
+                return last
+        except (urllib.error.URLError, TimeoutError, OSError) as e:  # noqa: BLE001
+            last = (0, str(e))
+            if i == tries - 1:
+                return last
+        time.sleep(_BACKOFF_S[min(i, len(_BACKOFF_S) - 1)])
+    return last
 
 
 def _multipart(name, data):
@@ -230,6 +259,10 @@ def main(argv=None):
     ap.add_argument("--check-archive", metavar="PATH", default="",
                     help="离线校验 archive.json（CI / 发包预检；不需要 token）")
     ap.add_argument("--dry-run", action="store_true")
+    # 2026-12-30（ECC-0B2BF0AC8468 F4）：归档成功时把 record 与 zip sha256 写回 archive.json，
+    #   供发版预检 release_triangulation 离线核对 Zenodo 面。
+    ap.add_argument("--write-archive", metavar="PATH", default="",
+                    help="发布成功后把 zenodo_record/zenodo_zip_sha256 写回该 archive.json")
     a = ap.parse_args(argv)
     if a.check_archive:
         return check_archive(a.check_archive)
@@ -300,13 +333,31 @@ def main(argv=None):
             _req("DELETE", link, token)
 
     uploaded = []
+    up_url = "%s/deposit/depositions/%s/files" % (API, draft)
     for name, path in files:
-        body, ctype = _multipart(name, path.read_bytes())
-        st, res = _req("POST", "%s/deposit/depositions/%s/files" % (API, draft), token,
-                       body=body, headers={"Content-Type": ctype})
+        data = path.read_bytes()
+        body, ctype = _multipart(name, data)
+        # 上传本身非幂等 ⟹ 不在 _req 里自动重试，而在这里做「先查重、再重传」：
+        #   504 之后文件很可能已经落盘，盲目重传会产生重复附件。
+        st, res = _req("POST", up_url, token, body=body,
+                       headers={"Content-Type": ctype}, timeout=_UPLOAD_TIMEOUT, retries=1)
+        for attempt in range(1, _UPLOAD_RETRIES + 1):
+            if st in (200, 201):
+                break
+            time.sleep(_BACKOFF_S[min(attempt - 1, len(_BACKOFF_S) - 1)])
+            st2, cur = _req("GET", "%s/deposit/depositions/%s" % (API, draft), token)
+            have = set()
+            if isinstance(cur, dict):
+                have = {str((f.get("filename") or "")) for f in (cur.get("files") or [])}
+            if name in have:
+                st, res = 200, {"reused": True, "after_attempt": attempt}
+                break
+            body, ctype = _multipart(name, data)
+            st, res = _req("POST", up_url, token, body=body,
+                           headers={"Content-Type": ctype}, timeout=_UPLOAD_TIMEOUT, retries=1)
         if st not in (200, 201):
-            print(json.dumps({"ok": False, "error": "上传失败", "file": name,
-                              "status": st, "detail": res}, ensure_ascii=False))
+            print(json.dumps({"ok": False, "error": "上传失败（已查重重试 %d 轮）" % _UPLOAD_RETRIES,
+                              "file": name, "status": st, "detail": res}, ensure_ascii=False))
             return 1
         uploaded.append(name)
 
@@ -335,10 +386,32 @@ def main(argv=None):
         print(json.dumps({"ok": False, "error": "发布失败", "status": st,
                           "detail": res}, ensure_ascii=False))
         return 1
+    # 2026-12-30（ECC-0B2BF0AC8468 F4）：归档成功即算出主 zip 的 sha256 并（可选）写回 archive.json，
+    #   让发版预检能以离线方式核对 Zenodo 面（record + zip sha256 三元对账）。
+    zip_sha = ""
+    zp = None
+    for name, path in files:
+        if name == "zthl-aegis-%s.zip" % a.version:
+            zp = path
+            break
+    if zp is not None and zp.is_file():
+        zip_sha = hashlib.sha256(zp.read_bytes()).hexdigest()
+    if a.write_archive and zip_sha and str(draft).isdigit():
+        try:
+            from pathlib import Path
+            p = Path(a.write_archive)
+            meta_a = json.loads(p.read_text(encoding="utf-8"))
+            meta_a["zenodo_record"] = str(draft)
+            meta_a["zenodo_zip_sha256"] = zip_sha
+            p.write_text(json.dumps(meta_a, ensure_ascii=False, indent=2) + "\n",
+                         encoding="utf-8")
+        except (OSError, ValueError) as e:
+            print("archive.json 写回失败：%s" % e, file=sys.stderr)
     print(json.dumps({"ok": True, "status": "published", "record": draft,
                       "doi": (res or {}).get("doi") if isinstance(res, dict) else None,
                       "conceptdoi": (res or {}).get("conceptdoi") if isinstance(res, dict) else None,
-                      "version": a.version, "files": uploaded}, ensure_ascii=False))
+                      "version": a.version, "files": uploaded,
+                      "zip_sha256": zip_sha}, ensure_ascii=False))
     return 0
 
 

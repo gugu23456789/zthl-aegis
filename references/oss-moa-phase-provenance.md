@@ -57,7 +57,7 @@ cons = M.cluster_references(refs, pollution_tilt=0.4, provenance=prov)["consensu
 
 ## 5. 与公开面的关系
 
-- `oss-hooks.md` 的同批原则：**能验证的公开、能采集的闭源**。
+- `runtime-base.md` 的同批原则：**能验证的公开、能采集的闭源**。
 - 公开包不含 `pollution_tilt` 的生成器；调用方必须自带 provenance，否则输出只具“未验证折扣”的审计价值。
 
 ## 6. 指纹换代：什么适用、什么失效

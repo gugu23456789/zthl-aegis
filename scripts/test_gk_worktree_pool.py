@@ -243,6 +243,19 @@ def test_cli_escape_hatch_allows_any_root(fixture_repo, monkeypatch, capsys):
     assert "ROOT_NOT_ALLOWED" not in capsys.readouterr().out
 
 
+def test_cli_refuses_pool_dir_as_root(fixture_repo, monkeypatch, capsys):
+    """`--root` 误传池目录（…/_pool/<repo>）⟹ ROOT_IS_POOL_DIR（禁再拼一层池根）。"""
+    repo, root = fixture_repo
+    monkeypatch.setenv("GK_POOL_ALLOW_ANY_ROOT", "1")
+    pool_dir = Path(root) / P.POOL_DIRNAME / Path(repo).name
+    pool_dir.mkdir(parents=True)
+    rc = P.main(["--repo", repo, "--root", str(pool_dir), "status"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["error"] == "ROOT_IS_POOL_DIR", out
+    assert out.get("next"), "拒绝时必须给可执行引导"
+
+
 def test_acquire_requires_sid(fixture_repo):
     repo, root = fixture_repo
     P.ensure_pool(repo, root, size=1, baseline="HEAD")
@@ -339,6 +352,45 @@ def test_acquire_rejects_second_branch_for_same_sid(fixture_repo):
     P.release(repo, root, d["worktree"], baseline="HEAD")
 
 
+# ── 2026-12-23（租约过期恢复）：同 sid 过期 ⟹ 就地续用；他人过期 ⟹ 不续用 ────────
+def _expire_lease(repo, root, slot: int) -> None:
+    lp = Path(P.pool_dir(repo, root)) / ("slot-%d.lease.json" % slot)
+    d = json.loads(lp.read_text(encoding="utf-8"))
+    d["ts_epoch"], d["ttl_s"] = 1.0, 1
+    lp.write_text(json.dumps(d), encoding="utf-8")
+
+
+def test_acquire_renews_expired_own_lease(fixture_repo):
+    """①（2026-12-23）：同 sid 的**过期**租约 ⟹ 就地续用原槽（不再当 busy 或另占新槽）。
+
+    病象（实测）：长会话到 TTL 点后，池把过期槽当 busy、而 hook 只认存活租约 ⟹ 会话既拿不回
+    原槽（`state.worktree` 仍指它），也解析不到自己 ⟹ 被判「他人槽」拦停。
+    """
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=2, baseline="HEAD")
+    a = P.acquire(repo, root, sid="long", branch="agent/session/long", baseline="HEAD")
+    assert a.get("ok"), a
+    _expire_lease(repo, root, a["slot"])
+    b = P.acquire(repo, root, sid="long", branch="agent/session/long", baseline="HEAD")
+    assert b.get("ok") and b["slot"] == a["slot"], b
+    info = P.pool_slot_info(b["worktree"])
+    assert info["alive"] is True and info["expired"] is False, info
+    assert info["sid"] == "long", info
+    P.release(repo, root, b["worktree"], baseline="HEAD")
+
+
+def test_acquire_does_not_reuse_foreign_expired_lease(fixture_repo):
+    """边界：**他人**过期槽不续用（仍按 busy 跳过；回收走 TTL/sweep，防跨会话抢占）。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=2, baseline="HEAD")
+    a = P.acquire(repo, root, sid="owner", branch="agent/session/owner", baseline="HEAD")
+    assert a.get("ok"), a
+    _expire_lease(repo, root, a["slot"])
+    b = P.acquire(repo, root, sid="intruder", branch="agent/session/intruder", baseline="HEAD")
+    assert b.get("ok") and b["slot"] != a["slot"], b
+    assert P.pool_slot_info(a["worktree"])["sid"] == "owner", "他人过期槽被改写"
+
+
 def test_acquire_carries_automation_guidance(fixture_repo):
     """派发/状态回包必须带 `note`/`next`（自动化流程引导单一来源）。"""
     repo, root = fixture_repo
@@ -389,3 +441,154 @@ def test_rate_limit_does_not_count_idempotent_reuse(fixture_repo, monkeypatch):
     assert P.release(repo, root, b["worktree"], baseline="HEAD")["ok"]
     c = P.acquire(repo, root, sid="s", branch="agent/session/s3", baseline="HEAD")
     assert c.get("error") == "RATE_LIMITED", c
+
+
+# ── 租约真实性（2026-12-03）：脏槽/孤儿槽不得静默清理 ─────────────────────────
+def test_acquire_archives_dirty_orphan_before_clean(fixture_repo):
+    """孤儿脏槽（HEAD 漂移 + 未提交改动 + 无 claim）⟹ acquire 必须先归档再清。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    a = P.acquire(repo, root, sid="s1", branch="agent/session/s1", baseline="HEAD")
+    wt = Path(a["worktree"])
+    (wt / "a.txt").write_text("dirty", encoding="utf-8")
+    (wt / "new.txt").write_text("new", encoding="utf-8")
+    # HEAD 漂移（模拟崩溃会话提交过 WIP）：`_fast_switch` 只在 HEAD==baseline 时走热路径
+    (wt / "b.txt").write_text("wip", encoding="utf-8")
+    _git(wt, "add", "b.txt")
+    _git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "wip")
+    pd = Path(root) / "_pool" / Path(repo).name
+    (pd / "slot-0.claim").unlink()
+    lease = json.loads((pd / "slot-0.lease.json").read_text(encoding="utf-8"))
+    lease.update({"state": "free", "sid": "", "session_branch": "", "ts_epoch": 0, "ttl_s": 0})
+    (pd / "slot-0.lease.json").write_text(json.dumps(lease), encoding="utf-8")
+    a2 = P.acquire(repo, root, sid="s2", branch="agent/session/s2", baseline="HEAD")
+    assert a2["ok"], a2
+    arc = a2.get("archived")
+    assert arc and arc.get("archived"), "脏槽未归档 ⟹ 未提交工作被静默销毁"
+    diff = Path(arc["dir"], "changes.diff").read_text(encoding="utf-8")
+    assert "dirty" in diff, diff
+    assert "new.txt" in (arc.get("untracked") or []), arc
+    assert not (wt / "new.txt").exists(), "槽未清回基线"
+    assert P.release(repo, root, a2["worktree"], baseline="HEAD")["ok"]
+
+
+def test_status_flags_orphan_dirty_slot(fixture_repo):
+    """租约 free 但工作树脏 ⟹ status 报 dirty/orphan（不再只信租约自述）。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    wt = Path(root) / "_pool" / Path(repo).name / "slot-0"
+    (wt / "a.txt").write_text("dirty", encoding="utf-8")
+    st = P.status(repo, root)
+    s0 = st["slots"][0]
+    assert s0["dirty"] is True and s0["orphan"] is True, s0
+    assert s0["current_branch"] == "gk-pool/0", s0
+    assert st["orphan"] == [0], st
+
+
+def test_selfcheck_warns_on_pool_orphan(fixture_repo):
+    """自检第 46 项：池槽孤儿 ⟹ WARN（附槽号）。"""
+    import gk_self_check as SC
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    slot = Path(root) / "_pool" / Path(repo).name / "slot-0"
+    (slot / "a.txt").write_text("dirty", encoding="utf-8")
+    r = SC.check_pool_orphans(str(slot))
+    assert r["status"] == "WARN" and "孤儿槽" in r["detail"], r
+
+
+# ── 2026-12-22：池槽隔离三块漏洞（路径归一 / 假绿 / TTL 兜底）──────────────
+def _other_form(p: str) -> str:
+    """在 WSL 形态与 Windows 形态之间互换（供跨形态回归臂）。"""
+    s = str(p).replace("\\", "/")
+    if s.startswith("/mnt/") and len(s) > 7 and s[6] == "/":
+        return "%s:/%s" % (s[5].upper(), s[7:])
+    if len(s) > 2 and s[1] == ":" and s[0].isalpha():
+        return "/mnt/%s/%s" % (s[0].lower(), s[2:].lstrip("/"))
+    return s
+
+
+def test_pool_path_normalization_cross_form(fixture_repo, tmp_path):
+    """路径归一：C:/... 与 /mnt/c/... 必须算出同一个池根，并能跨形态 release。"""
+    assert P._key("<home>\\x") == P._key("<home>/x")
+    win_root = "<home>/.trae/worktrees"
+    wsl_root = "<home>/.trae/worktrees"
+    assert P._key(P.pool_dir("<home>/repo", win_root)) == \
+        P._key(P.pool_dir("<home>/repo", wsl_root))
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    a = P.acquire(repo, root, sid="nx", branch="agent/session/nx", baseline="HEAD")
+    assert a["ok"], a
+    alt = a["worktree"] + "/"
+    assert alt != a["worktree"], "测试路径形态未切换"
+    rel = P.release(repo, root, alt, baseline="HEAD")
+    assert rel.get("ok"), rel
+
+
+def test_status_healthy_flag_excludes_orphans_from_free(fixture_repo):
+    """假绿修复：脏孤儿不再计入 free，status 给出 healthy=false + free_orphan。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=2, baseline="HEAD")
+    clean = P.status(repo, root)
+    assert clean["healthy"] is True and clean["free"] == 2 and clean["free_orphan"] == 0, clean
+    slot = Path(root) / "_pool" / Path(repo).name / "slot-0"
+    (slot / "a.txt").write_text("dirty", encoding="utf-8")
+    st = P.status(repo, root)
+    assert st["healthy"] is False and st["orphan"] == [0], st
+    assert st["free"] == 1 and st["free_orphan"] == 1, st
+    assert "孤儿" in st.get("next", ""), st
+
+
+def test_pool_slot_info_lease_alive_and_released(fixture_repo):
+    """TTL 兜底判据：活租约 alive=True；release 后 alive=False（旧指针不得复用）。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    a = P.acquire(repo, root, sid="alive", branch="agent/session/alive", baseline="HEAD")
+    assert a["ok"], a
+    info = P.pool_slot_info(a["worktree"])
+    assert info and info["alive"] is True and info["sid"] == "alive", info
+    P.release(repo, root, a["worktree"], baseline="HEAD")
+    info2 = P.pool_slot_info(a["worktree"])
+    assert info2 and info2["alive"] is False and info2["claimed"] is False, info2
+
+
+def test_acquire_auto_sweep_recovers_expired_slot(fixture_repo):
+    """TTL 自动回收：auto_sweep=True 时 acquire 先 sweep 过期租约再分配。"""
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=1, baseline="HEAD")
+    a = P.acquire(repo, root, sid="dead", branch="agent/session/dead",
+                  baseline="HEAD", ttl_s=0)
+    assert a["ok"], a
+    b = P.acquire(repo, root, sid="next", branch="agent/session/next",
+                  baseline="HEAD", auto_sweep=True)
+    assert b["ok"], b
+    P.release(repo, root, b["worktree"], baseline="HEAD")
+
+
+def test_route_check_fails_green_on_unleased_or_foreign_pool(fixture_repo, tmp_path):
+    """route-check 不再假绿：池槽无活租约 / extras 夹带别槽 ⟹ FAIL。"""
+    import gk_route_check as RC
+    repo, root = fixture_repo
+    P.ensure_pool(repo, root, size=2, baseline="HEAD")
+    a = P.acquire(repo, root, sid="s1", branch="agent/session/s1", baseline="HEAD")
+    assert a["ok"], a
+    st = tmp_path / "s.state"
+    st.write_text(json.dumps({"worktree": a["worktree"], "worktrees_extra": [a["worktree"]]}),
+                  encoding="utf-8")
+    ok = RC.check(skill_dir=repo, state_file=str(st), repo=repo, cwd=repo)
+    assert ok["decision"] == "PASS" and ok["checks"]["lease_ok"] is True, ok
+    # 脏假绿①：extras 夹带另一池槽 ⟹ FAIL
+    other = str(Path(root) / "_pool" / Path(repo).name / "slot-1")
+    st.write_text(json.dumps({"worktree": a["worktree"],
+                              "worktrees_extra": [a["worktree"], other]}), encoding="utf-8")
+    bad = RC.check(skill_dir=repo, state_file=str(st), repo=repo, cwd=repo)
+    assert bad["decision"] == "FAIL" and bad["checks"]["no_foreign_pool_extras"] is False, bad
+    # 脏假绿②：租约过期 ⟹ lease_ok=False FAIL
+    lp = Path(root) / "_pool" / Path(repo).name / "slot-0.lease.json"
+    d = json.loads(lp.read_text(encoding="utf-8"))
+    d["ts_epoch"] = 1.0
+    d["ttl_s"] = 1
+    lp.write_text(json.dumps(d), encoding="utf-8")
+    st.write_text(json.dumps({"worktree": a["worktree"],
+                              "worktrees_extra": [a["worktree"]]}), encoding="utf-8")
+    exp = RC.check(skill_dir=repo, state_file=str(st), repo=repo, cwd=repo)
+    assert exp["decision"] == "FAIL" and exp["checks"]["lease_ok"] is False, exp

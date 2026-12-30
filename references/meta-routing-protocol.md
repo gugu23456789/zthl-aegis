@@ -152,7 +152,7 @@ review, state_domain, source_docs, edit_budget_declared, plan_status`
 | 常量 | 值 |
 |:--|:--|
 | `MAIN_REPO_WSL` | 运行时解析（无字面量） |
-| `DEV_WORKTREE_ROOTS` | `<home>/.trae/worktrees/`, `c:/users/hp/.trae/worktrees/`, `/root/.config/superpowers/worktrees/` |
+| `DEV_WORKTREE_ROOTS` | 运行时派生（无字面量）：单源 = `gk_host_paths.dev_worktree_roots()`（`gk_route_center` 的 `_dev_roots()` / `gk_state_route` 的同名派生），`GK_DEV_WORKTREE_ROOTS` 可覆盖 |
 | `SEARCH_DIRS` | `{main}/docs/plans/`, `{main}/docs/plan-backup/`, `{skill}/references/`, `{skill}/references/docs/plan-backup/`, `{user}/.codex/docs/plans/` |
 
 ## 7. 仓库路由（运行时解析）

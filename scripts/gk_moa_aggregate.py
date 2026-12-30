@@ -2884,7 +2884,7 @@ def _batch_round_label(state_file: str, plan: str, batch: str) -> str:
 #   N* = ⌈ln(μ_0/μ_tgt)/ln(1/r̂)⌉。**判据 = 连续 ≥min_rounds 次 r̂≥r_min ⟹ 不收敛早停**。
 # 本仓实测（组派发议题 4 轮）：μ=[8,10,9,9] ⟹ r̂≈1.04 ⟹ **应在 R2 早停**（实际跑到 R4，
 #   浪费 R3/R4 ≈ 7M+ tok）⟹ 本函数 = 把该预判从"文本"变"机制"。
-# **机制正本 = `references/convergence-evaluator.md`**（§5 循环早停；**禁放 docs/plans**）——
+# **机制正本 = `references/review-defense.md`**（§5 循环早停；**禁放 docs/plans**）——
 #   本函数 = 其 **MoA 侧薄入口**；质询轮次循环侧的编排层见 `gk_convergence_evaluator.py`。
 def cross_round_convergence(stock_seq, *, mu_tgt: int = 1) -> dict:
     """RCA **单源**（对齐 09-14 §1.2「判决量唯一=r̂」；**不新造 ρ**）。
@@ -5566,3 +5566,96 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# ── 人读面：申论视图（R32，2026-12-22）────────────────────────────────────────
+# 双轨同源：机器辩证段保留（`render_html` 原页），本函数在其上注入「现状/问题/对策/预期」
+# 四段人读块；证据仍取自同一份 agg（禁新增数据源）；**复用** `render_html`，不新写模板。
+ESSAY_SECTIONS = ("现状", "问题", "对策", "预期")
+
+
+def _essay_anchors(agg: dict, meta: dict) -> list:
+    """从既有聚合产物提取可复算锚（batch/finding/plan/ref 证据），不新造事实。"""
+    out = []
+    trace = agg.get("trace") or {}
+    att = trace.get("attribution") or {}
+    if att.get("batch_id"):
+        out.append("batch:" + str(att["batch_id"]))
+    stop = meta.get("stop") or {}
+    if stop.get("finding"):
+        out.append("finding:" + str(stop["finding"]))
+    for k in ("plan", "batch"):
+        if meta.get(k):
+            out.append(k + ":" + str(meta[k]))
+    for r in (agg.get("references") or [])[:4]:
+        ev = (r or {}).get("evidence") or []
+        if ev and isinstance(ev, list):
+            e0 = ev[0]
+            if isinstance(e0, dict) and e0.get("file"):
+                out.append(str(e0["file"]) + (":" + str(e0.get("lines")) if e0.get("lines") else ""))
+    # 去重保序
+    seen, uniq = set(), []
+    for a in out:
+        if a and a not in seen:
+            seen.add(a)
+            uniq.append(a)
+    return uniq
+
+
+def render_essay_html(agg: dict, meta: dict | None = None, trend: list | None = None) -> str:
+    """`render_html` + 申论四段注入（同一 HTML 基座，禁第二套模板）。"""
+    import html as _h
+    esc = _h.escape
+    meta = dict(meta or {})
+    base = render_html(agg, meta=meta, trend=trend)
+    anchors = _essay_anchors(agg, meta)
+    cons = (agg.get("consensus") or {})
+    plm = (agg.get("plm") or {})
+    stop = meta.get("stop") or {}
+    integ = agg.get("integrity") or {}
+    n_refs = len(agg.get("references") or [])
+    n_clusters = len(agg.get("clusters") or [])
+    agree = cons.get("agreement")
+    problems = (plm.get("P") or []) + (plm.get("L") or [])
+    fixes = (plm.get("M") or []) + (plm.get("L") or [])
+    def _anchor_span(subset):
+        use = subset or anchors[:1]
+        return "".join('<code class="evidence-anchor">%s</code>' % esc(str(a)) for a in use[:3])
+    rows = [
+        ("现状", "本轮共 %d 条参考、聚成 %d 簇，一致度 %s；完整性判定 %s。"
+         % (n_refs, n_clusters, agree if agree is not None else "NA",
+            integ.get("verdict") or "NA"), anchors[:2]),
+        ("问题", "分歧与待澄清项共 %d 条（含矛盾簇与判定分歧）。" % len(problems),
+         problems),
+        ("对策", "机制/计划侧动作 %d 条，按链尾 P/L/M 归口。" % len(fixes), fixes),
+        ("预期", "收敛状态 %s（r̂=%s, rounds=%s）；下一步 %s。"
+         % (stop.get("verdict") or "NA", stop.get("r_hat"), stop.get("rounds"),
+            stop.get("switch_to") or "按计划推进"), anchors[-2:]),
+    ]
+    parts = ['<section class="essay" data-essay-view="1">',
+             '<h2>申论式结论（人读面；证据与附录同源）</h2>']
+    for title, text, subset in rows:
+        parts.append('<div class="essay-sec" data-essay="%s"><h3>%s</h3><p>%s</p><p>%s</p></div>'
+                     % (esc(title), esc(title), esc(text), _anchor_span(subset)))
+    parts.append("</section>")
+    block = "".join(parts)
+    if "</body>" in base:
+        return base.replace("</body>", block + "</body>", 1)
+    return base + block
+
+
+def essay_structure_issues(html_text: str) -> list:
+    """机检：四段齐全 + 每段至少 1 个证据锚；缺段/缺锚 ⟹ 返回问题串（空 = 通过）。"""
+    text = html_text or ""
+    issues = []
+    for sec in ESSAY_SECTIONS:
+        marker = 'data-essay="%s"' % sec
+        if marker not in text:
+            issues.append("缺段: " + sec)
+            continue
+        i = text.find(marker)
+        j = text.find("</div>", i)
+        chunk = text[i:(j if j > 0 else len(text))]
+        if "evidence-anchor" not in chunk:
+            issues.append("缺证据锚: " + sec)
+    return issues
+

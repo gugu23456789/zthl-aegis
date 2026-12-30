@@ -1,0 +1,412 @@
+{
+  "schema": "gk-paper-review-standards/1",
+  "what": "标准草案登记表：paper-review 场景入口/场景卡的标准背书来源（真实草案，可追溯到发布机构、版本、意见截止日与 URL）。机检只验证「登记表中真实草案被提及且被引用」，不编造标准；新增/更新草案 = 改本 JSON，不改 Python。",
+  "updated_at": "2026-12-25",
+  "policy_note": "场景故事必须有真实标准草案背书（如网安标委 TC260 的征求意见稿），不得只靠自造场景。优先选 status=open 的草案参与意见反馈；近期截止（recent_closed）与已发布（published）可作为正式引用依据。status 由 updated_at 当日相对 comment_deadline 判定：open=截止日>=今日，recent_closed=截止日后 90 天内，closed=更早截止，published=已正式发布。",
+  "standards": [
+    {
+      "id": "tc260-agent-interaction-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全标准实践指南——智能体交互安全要求（征求意见稿）",
+      "short_title": "智能体交互安全要求",
+      "doc_no": "网安秘字〔2026〕93号",
+      "version": "v0.23-202607",
+      "stage": "征求意见稿",
+      "status": "closed",
+      "published_at": "2026-07-29",
+      "comment_deadline": "2026-08-12",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/sysFile/downloadFile/fac60a9027c041aba5b6f18930cde11b",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "审计员重放智能体间/智能体-工具调用日志并追溯责任（日志完整性与溯源）",
+        "工具调用权限最小特权与高权限调用限制",
+        "高风险操作人工介入/确认与接管",
+        "异常高频请求识别与限流阻断"
+      ],
+      "clause_hooks": [
+        "6.4.5 溯源",
+        "7.3 智能体间调用安全（i）调用日志",
+        "8.2 工具调用安全（d）（g）最小特权/受控环境",
+        "6.3 通信安全（d）流量监控与清洗/限流阻断"
+      ],
+      "match_terms": [
+        "智能体交互安全要求",
+        "智能体交互安全",
+        "Security Requirements for Agent Interaction",
+        "网安秘字〔2026〕93号",
+        "tc260-agent-interaction-2026"
+      ],
+      "bib_keys": [
+        "tc2602026agentinteraction",
+        "tc260_agent_interaction_2026"
+      ],
+      "why_for_paper": "把「审计员拿到调用日志后独立复核/溯源」「最小特权与工具调用权限」写成标准依据，直接支撑证据面、审计重算与工具调用遏制的入口例子；标准原文指出『日志不完整、责任难追溯』为典型风险。",
+      "notes": "意见反馈期 2026-07-29 至 2026-08-12 已截止；下一轮可跟秘书处通知或正式发布版本。"
+    },
+    {
+      "id": "tc260-ai-browser-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全标准实践指南——AI 浏览器安全实践指南（征求意见稿）",
+      "short_title": "AI 浏览器安全实践指南",
+      "doc_no": "网安秘字〔2026〕93号",
+      "version": "v1.1-202607",
+      "stage": "征求意见稿",
+      "status": "closed",
+      "published_at": "2026-07-29",
+      "comment_deadline": "2026-08-12",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/sysFile/downloadFile/975e311188fa433c84a8966d0d02adf1",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "AI 浏览器执行网页操作时的系统功能劫持与控制风险",
+        "高风险操作清单与用户确认/接管",
+        "不可感知的表单提交/页面跳转/状态变更禁止",
+        "浏览器侧 agent 行为的高风险动作审批"
+      ],
+      "clause_hooks": [
+        "7.1 系统功能劫持与控制风险的安全防护实践要求",
+        "高风险操作清单：包含即提示用户确认或接管",
+        "用户登录/信息提交页面：不得以不可感知方式执行改变提交信息状态的操作"
+      ],
+      "match_terms": [
+        "AI 浏览器安全实践指南",
+        "AI浏览器安全实践指南",
+        "AI Browser Security Practice Guide",
+        "tc260-ai-browser-2026"
+      ],
+      "bib_keys": [
+        "tc2602026aibrowser",
+        "tc260_ai_browser_2026"
+      ],
+      "why_for_paper": "把「浏览器 agent 操作被问责」「高风险动作需确认/接管」写成标准依据，支撑 Web/Agent 语境下的入口例子与遏制门（containment gate）叙事。",
+      "notes": "与《智能体交互安全要求》同批（网安秘字〔2026〕93号）征求意见，2026-08-12 截止。"
+    },
+    {
+      "id": "tc260-agent-dev-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全标准实践指南——智能体系统开发安全指南（征求意见稿）",
+      "short_title": "智能体系统开发安全指南",
+      "doc_no": "网安秘字〔2026〕119号",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "closed",
+      "published_at": "2026-09-18",
+      "comment_deadline": "2026-10-02",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/tzgg/202609/e5b82ae7aca244d19d36b39575cbb458.shtml",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "智能体自主执行边界与授权范围安全设计",
+        "按任务风险等级/工具调用权限/调用链复杂度判定执行风险",
+        "超范围操作限制或重新授权",
+        "高风险执行的人工介入设计"
+      ],
+      "clause_hooks": [
+        "7 设计阶段 g) 自主执行安全设计",
+        "7 g) 1) 按用户授权范围与任务风险等级确定自主执行边界",
+        "7 g) 2) 结合自主程度/任务复杂度/工具调用权限/调用链复杂度/数据敏感度/可逆性与影响范围分析执行风险"
+      ],
+      "match_terms": [
+        "智能体系统开发安全指南",
+        "智能体系统开发安全",
+        "网安秘字〔2026〕119号",
+        "tc260-agent-dev-2026"
+      ],
+      "bib_keys": [
+        "tc2602026agentdev",
+        "tc260_agent_dev_2026"
+      ],
+      "why_for_paper": "把「自主执行边界/授权范围/风险分级/重新授权」写成标准依据，支撑三值判决（emit/abstain/block）与越权阻断的场景卡。",
+      "notes": "2026-09-18 公开征求意见，2026-10-02 截止。"
+    },
+    {
+      "id": "tc260-agent-deploy-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全标准实践指南——智能体部署使用安全指引",
+      "short_title": "智能体部署使用安全指引",
+      "doc_no": "",
+      "version": "v1.0-202607",
+      "stage": "正式发布",
+      "status": "published",
+      "published_at": "2026-07-01",
+      "comment_deadline": "",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/sjzn/202608/67702dcf57214da792499be8518446dc/files/f3be1cc4d35d428c98a9f5d197c963ac.pdf",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "智能体资产登记表与统一登记/变更更新",
+        "部署前申请、评估、审批和备案流程",
+        "使用边界、拟配置技能、拟接入工具的安全管理",
+        "部署运营侧的调用记录与审计"
+      ],
+      "clause_hooks": [
+        "安全管理指引：建立智能体资产登记表并随变更更新",
+        "内部智能体使用管理制度：部署/使用/变更管理、审批流程",
+        "审批流程要求：使用目的、使用边界、拟配置技能、拟接入工具、安全防护措施"
+      ],
+      "match_terms": [
+        "智能体部署使用安全指引",
+        "智能体部署使用安全",
+        "tc260-agent-deploy-2026"
+      ],
+      "bib_keys": [
+        "tc2602026agentdeploy",
+        "tc260_agent_deploy_2026"
+      ],
+      "why_for_paper": "把「资产登记表/审批边界/拟接入工具」写成已发布标准依据，支撑部署治理与审计预算/运营负担的场景叙事。",
+      "notes": "2026-07-01 已发布（v1.0-202607）。"
+    },
+    {
+      "id": "tc260-llm-gateway-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全技术 大模型安全网关产品安全指南（征求意见稿）",
+      "short_title": "大模型安全网关产品安全指南",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "recent_closed",
+      "published_at": "2026-11-20",
+      "comment_deadline": "2026-12-20",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/bzzqyj/bzkdetail.shtml?id=572&type=gjbzjh",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "安全网关侧的访问控制/内容安全/日志审计",
+        "大模型产品安全功能组件与可复现测评",
+        "网关拦截/限流/审计记录与可追溯"
+      ],
+      "clause_hooks": [
+        "大模型安全网关产品安全功能组件",
+        "测评认证机构验证测评方法与判定准则的可复现性",
+        "产业应用单位检验部署指南和配置要求是否贴近真实业务场景"
+      ],
+      "match_terms": [
+        "大模型安全网关产品安全指南",
+        "大模型安全网关",
+        "tc260-llm-gateway-2026"
+      ],
+      "bib_keys": [
+        "tc2602026llmgateway",
+        "tc260_llm_gateway_2026"
+      ],
+      "why_for_paper": "把「网关侧拦截/审计/可复现判定」写成近期标准依据，支撑审计证据面/重算契约在网关侧落地的场景卡。",
+      "notes": "2026-11-20 征求意见，2026-12-20 截止（刚截止，可关注意见汇总/下一轮）。"
+    },
+    {
+      "id": "tc260-ai-emergency-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全技术 人工智能应用安全 应急管理（征求意见稿）",
+      "short_title": "人工智能应用安全 应急管理",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "recent_closed",
+      "published_at": "2026-11-20",
+      "comment_deadline": "2026-12-20",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/bzzqyj/bzkdetail.shtml?id=582&type=gjbzjh",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "SOC/应急响应：告警、处置、复盘与证据链",
+        "异常阻断与紧急关停",
+        "事件时间线与责任追溯",
+        "人工接管与升级流程"
+      ],
+      "clause_hooks": [
+        "人工智能应用安全 应急管理：监测预警/应急处置/复盘",
+        "异常阻断与紧急关停",
+        "事件记录与可追溯"
+      ],
+      "match_terms": [
+        "人工智能应用安全 应急管理",
+        "人工智能应用安全应急管理",
+        "tc260-ai-emergency-2026"
+      ],
+      "bib_keys": [
+        "tc2602026aiemergency",
+        "tc260_ai_emergency_2026"
+      ],
+      "why_for_paper": "把「SOC 告警/处置/复盘/紧急关停」写成近期标准依据，支撑应急响应场景卡与 abstain/block 判决。",
+      "notes": "2026-11-20 征求意见，2026-12-20 截止（刚截止）。"
+    },
+    {
+      "id": "tc260-ai-maturity-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全技术 人工智能安全能力成熟度评估方法（征求意见稿）",
+      "short_title": "人工智能安全能力成熟度评估方法",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "closed",
+      "published_at": "2026-08-26",
+      "comment_deadline": "2026-10-25",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/bzzqyj/bzkdetail.shtml?id=70&type=gjbzjh",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "人工智能安全能力分级评估（1-5 级）",
+        "数据安全/模型安全/应用安全的量化控制与持续优化",
+        "安全活动评估与审计证据",
+        "组织能力成熟度与审计预算"
+      ],
+      "clause_hooks": [
+        "能力成熟度五级：非正式执行/计划跟踪/充分定义/量化控制/持续优化",
+        "安全活动维度：数据安全、模型安全、应用安全"
+      ],
+      "match_terms": [
+        "人工智能安全能力成熟度评估方法",
+        "人工智能安全能力成熟度",
+        "tc260-ai-maturity-2026"
+      ],
+      "bib_keys": [
+        "tc2602026aimaturity",
+        "tc260_ai_maturity_2026"
+      ],
+      "why_for_paper": "把「量化控制/持续优化/审计证据」写成标准依据，支撑度量与治理成熟度叙事。",
+      "notes": "2026-08-26 至 2026-10-25 征求意见。"
+    },
+    {
+      "id": "tc260-json-crypto-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全技术 JSON密码使用语法规范（征求意见稿）",
+      "short_title": "JSON密码使用语法规范",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "open",
+      "published_at": "2026-11-20",
+      "comment_deadline": "2027-01-19",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260/bzzqyj/bzkdetail.shtml?id=523&type=gjbzjh",
+      "usable_as_scenario_backing": false,
+      "scenarios": [
+        "签名/摘要/时间戳等密码原语的 JSON 语法与互操作",
+        "可验证记录/证据包的签名与校验格式"
+      ],
+      "clause_hooks": [
+        "JSON 密码使用语法规范（开放征求意见中）"
+      ],
+      "match_terms": [
+        "JSON密码使用语法规范",
+        "JSON 密码使用语法规范",
+        "tc260-json-crypto-2026"
+      ],
+      "bib_keys": [
+        "tc2602026jsoncrypto",
+        "tc260_json_crypto_2026"
+      ],
+      "why_for_paper": "当前唯一仍开放征求意见的 TC260 草案（截止 2027-01-19），可用于签名/证据包的格式依据；因不直接对应审计场景，不作为场景入口的主背书。",
+      "notes": "2026-11-20 征求意见，2027-01-19 截止 —— 目前 open，可提意见。"
+    },
+    {
+      "id": "tc260-ai-gov-2026",
+      "body": "TC260",
+      "body_name": "全国网络安全标准化技术委员会（网安标委）",
+      "title": "网络安全技术 人工智能应用安全 政务（征求意见稿）",
+      "short_title": "人工智能应用安全 政务",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "recent_closed",
+      "published_at": "2026-11-20",
+      "comment_deadline": "2026-12-20",
+      "year": 2026,
+      "url": "https://www.tc260.org.cn/tc260-webapp/repo/file/SolicitationRecord/0/20261120/94c168cb93b04824a0bb07dd05b0919c.pdf",
+      "usable_as_scenario_backing": false,
+      "scenarios": [
+        "政务大模型/智能体应用的安全管理与审计",
+        "政务服务中的责任追溯与人工复核"
+      ],
+      "clause_hooks": [
+        "政务大模型应用全生命周期安全"
+      ],
+      "match_terms": [
+        "人工智能应用安全 政务",
+        "人工智能应用安全政务",
+        "tc260-ai-gov-2026"
+      ],
+      "bib_keys": [
+        "tc2602026aigov",
+        "tc260_ai_gov_2026"
+      ],
+      "why_for_paper": "政务场景的审计与责任追溯可作补充；当前只登记编制说明链接，作为非主背书。",
+      "notes": "2026-11-20 征求意见，2026-12-20 截止。"
+    },
+    {
+      "id": "sh-isma-agent-mlps-2026",
+      "body": "SH-ISMA",
+      "body_name": "上海市信息网络安全管理协会（在沪测评机构自律委员会）",
+      "title": "智能体系统网络安全等级保护定级指引（征求意见稿）",
+      "short_title": "智能体系统网络安全等级保护定级指引",
+      "doc_no": "",
+      "version": "",
+      "stage": "征求意见稿",
+      "status": "recent_closed",
+      "published_at": "2026-12-14",
+      "comment_deadline": "2026-12-21",
+      "year": 2026,
+      "url": "https://www.secrss.com/articles/96570",
+      "usable_as_scenario_backing": false,
+      "scenarios": [
+        "智能体系统定级与合规审查",
+        "按业务/数据/权限确定保护等级"
+      ],
+      "clause_hooks": [
+        "智能体系统网络安全等级保护定级"
+      ],
+      "match_terms": [
+        "智能体系统网络安全等级保护定级指引",
+        "智能体系统网络安全等级保护定级",
+        "sh-isma-agent-mlps-2026"
+      ],
+      "bib_keys": [
+        "shisma2026agentmlps"
+      ],
+      "why_for_paper": "地方协会征求意见稿，可作合规背景；非 TC260 归口，默认不作为场景主背书。",
+      "notes": "2026-12-14 至 2026-12-21 征求意见（刚截止）。 2026-12-25：维持 usable=false（allowed_bodies 不含 SH-ISMA；地方协会归口，仅作合规背景）。"
+    },
+    {
+      "id": "ietf-verifiable-agent-conversations-2026",
+      "body": "IETF",
+      "body_name": "IETF（Internet-Draft）",
+      "title": "Verifiable Agent Conversation Records",
+      "short_title": "Verifiable Agent Conversation Records",
+      "doc_no": "draft-birkholz-verifiable-agent-conversations-01",
+      "version": "01",
+      "stage": "Internet-Draft",
+      "status": "open",
+      "published_at": "",
+      "comment_deadline": "",
+      "year": 2026,
+      "url": "https://www.ietf.org/archive/id/draft-birkholz-verifiable-agent-conversations-01.html",
+      "usable_as_scenario_backing": true,
+      "scenarios": [
+        "智能体会话/工具调用/推理轨迹的可验证记录",
+        "证据包（CDDL/JSON/CBOR）与完整性"
+      ],
+      "clause_hooks": [
+        "Verifiable Agent Conversation Records: session metadata, message exchanges, tool invocations, reasoning traces, system events",
+        "Record Integrity"
+      ],
+      "match_terms": [
+        "Verifiable Agent Conversation Records",
+        "draft-birkholz-verifiable-agent-conversations",
+        "ietf-verifiable-agent-conversations-2026"
+      ],
+      "bib_keys": [
+        "birkholz2026verifiableagent"
+      ],
+      "why_for_paper": "IETF 在编草案，直接对应「可验证的智能体会话/证据记录」；非 TC260，默认作为补充参考。",
+      "notes": "Internet-Draft -01，开放讨论。 2026-12-25 owner 裁定：启用为补充场景背书候选（与 TC260 主背书并列，不得单独替代主背书）；cybersecurity.allowed_bodies 已扩入 IETF。"
+    }
+  ]
+}

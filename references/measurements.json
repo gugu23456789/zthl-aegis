@@ -1,0 +1,261 @@
+{
+ "schema": "gk-measurements/1",
+ "generated_by": "scripts/gk_measure_collect.py",
+ "source": {
+  "file": ".gatekeeper.state.test-gate-log.jsonl",
+  "schema": "gk-test-gate/1",
+  "lines": 104,
+  "skipped": 0,
+  "first_ts": "2026-12-23T17:19:20+08:00",
+  "last_ts": "2026-12-27T15:47:45+08:00"
+ },
+ "entries": [
+  {
+   "key": "test_gate.subset.runs",
+   "value": 104,
+   "unit": "次",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.wall_s.median",
+   "value": 42.46,
+   "unit": "s",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.wall_s.max",
+   "value": 302.06,
+   "unit": "s",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.budget_s",
+   "value": 1800.0,
+   "unit": "s",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.passed",
+   "value": 30,
+   "unit": "个",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.failed",
+   "value": 0,
+   "unit": "个",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "test_gate.subset.errors",
+   "value": 0,
+   "unit": "个",
+   "source": "test-gate-log(mode=subset)",
+   "ts": "2026-12-27T15:47:45+08:00"
+  },
+  {
+   "key": "bench.baseline_at",
+   "value": "2026-12-29",
+   "unit": "",
+   "source": "references/bench-baseline.json#created_at",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.chain.scenarios",
+   "value": 4,
+   "unit": "个",
+   "source": "references/bench-baseline.json#chain",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.chain.p99_ms.max",
+   "value": 2442.567,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#chain",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.gate.scenarios",
+   "value": 10,
+   "unit": "个",
+   "source": "references/bench-baseline.json#gate",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.gate.p99_ms.max",
+   "value": 55.298,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#gate",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.gate.write_amp.max",
+   "value": 62.06,
+   "unit": "x",
+   "source": "references/bench-baseline.json#gate",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.release.scenarios",
+   "value": 2,
+   "unit": "个",
+   "source": "references/bench-baseline.json#release",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.release.wall_s.max",
+   "value": 101.772,
+   "unit": "s",
+   "source": "references/bench-baseline.json#release",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.release.p99_ms.max",
+   "value": 101771.899,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#release",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.runtime.scenarios",
+   "value": 8,
+   "unit": "个",
+   "source": "references/bench-baseline.json#runtime",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.runtime.p99_ms.max",
+   "value": 2601.94,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#runtime",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.satellite.scenarios",
+   "value": 6,
+   "unit": "个",
+   "source": "references/bench-baseline.json#satellite",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.satellite.wall_s.max",
+   "value": 194.037,
+   "unit": "s",
+   "source": "references/bench-baseline.json#satellite",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.satellite.p99_ms.max",
+   "value": 1236.323,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#satellite",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.satellite.write_amp.max",
+   "value": 5.8,
+   "unit": "x",
+   "source": "references/bench-baseline.json#satellite",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.state.scenarios",
+   "value": 12,
+   "unit": "个",
+   "source": "references/bench-baseline.json#state",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.state.wall_s.max",
+   "value": 4.624,
+   "unit": "s",
+   "source": "references/bench-baseline.json#state",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.state.ops_s.max",
+   "value": 298.87,
+   "unit": "ops/s",
+   "source": "references/bench-baseline.json#state",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.state.p99_ms.max",
+   "value": 519.645,
+   "unit": "ms",
+   "source": "references/bench-baseline.json#state",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "bench.state.write_amp.max",
+   "value": 6.62,
+   "unit": "x",
+   "source": "references/bench-baseline.json#state",
+   "ts": "2026-12-29T15:28:45.750549+00:00"
+  },
+  {
+   "key": "test_gate.full.runs",
+   "value": 3,
+   "unit": "次",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.wall_s.median",
+   "value": 1522.85,
+   "unit": "s",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.wall_s.max",
+   "value": 1554.84,
+   "unit": "s",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.budget_s",
+   "value": 3000.0,
+   "unit": "s",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.passed",
+   "value": 8102,
+   "unit": "个",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.failed",
+   "value": 3,
+   "unit": "个",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  },
+  {
+   "key": "test_gate.full.errors",
+   "value": 7,
+   "unit": "个",
+   "source": "test-gate-log(mode=full)",
+   "ts": "2026-12-23T19:19:13+08:00"
+  }
+ ],
+ "carried_over": [
+  "test_gate.full.budget_s",
+  "test_gate.full.errors",
+  "test_gate.full.failed",
+  "test_gate.full.passed",
+  "test_gate.full.runs",
+  "test_gate.full.wall_s.max",
+  "test_gate.full.wall_s.median"
+ ]
+}

@@ -8,6 +8,7 @@
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,8 +19,31 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gk_public_bridge as pb
 
 
+def _resolve_git():
+    """git 真身（P2 测试层，2026-11-18）。
+
+    Windows PATH 上的 `git` 指向 `cmd\\git.exe`（wrapper，每次再 spawn 真身）：
+    实测 wrapper 219ms vs `mingw64\\bin\\git.exe` 120ms。本文件单跑 spawn 上百次
+    ⟹ 默认直连真身；`GK_GIT_BIN` 可覆盖（非标准安装位置 / 其他平台）。
+    """
+    env = os.environ.get("GK_GIT_BIN", "").strip()
+    if env:
+        return env
+    if os.name == "nt":
+        cand = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
+                            "Git", "mingw64", "bin", "git.exe")
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("git") or "git"
+
+
+_GIT = _resolve_git()
+
+
 def _git(repo, *a):
-    return subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    # Windows 原生：git 输出为 UTF-8，默认 locale 解码会抛 UnicodeDecodeError（reader 线程告警）。
+    return subprocess.run([_GIT, "-C", repo, *a], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
 
 
 def _init(repo, branch):
@@ -31,12 +55,37 @@ def _init(repo, branch):
     return str(repo)
 
 
-@pytest.fixture()
-def two_repos(tmp_path):
-    pri = _init(tmp_path / "private", "master")
-    pub = _init(tmp_path / "public", "main")
+@pytest.fixture(scope="session")
+def repo_template(tmp_path_factory):
+    """模板双仓：整场只建一次（7 次 git spawn），用例 copytree 复制（0 次 spawn）。
+
+    per-test 建仓在 Windows 原生单价 ~120ms/git，9 个用例光建仓就 63 次 spawn；
+    pytest 对昂贵资源的官方建议同样是 session 级复用。
+    """
+    root = tmp_path_factory.mktemp("bridge-repos")
+    pri = _init(root / "private", "master")
+    pub = _init(root / "public", "main")
     _git(pub, "remote", "add", "origin", "https://github.com/gugu23456789/zthl-aegis.git")
     return pri, pub
+
+
+@pytest.fixture()
+def two_repos(tmp_path, repo_template):
+    """每用例一份独立可写副本（模板只读，绝不共享工作区）。"""
+    tpri, tpub = repo_template
+    return (shutil.copytree(tpri, str(tmp_path / "private")),
+            shutil.copytree(tpub, str(tmp_path / "public")))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _git_bin_on_path():
+    """让被测模块（pb 的 `_run`）的子进程也命中同一个 git 真身；退出时还原。"""
+    d = os.path.dirname(_GIT)
+    old = os.environ.get("PATH", "")
+    if d:
+        os.environ["PATH"] = d + os.pathsep + old
+    yield
+    os.environ["PATH"] = old
 
 
 def _stub_preflight(cmd, cwd=None):
@@ -113,6 +162,47 @@ def test_release_dry_run_zero_write(two_repos):
     assert not _git(pub, "tag", "-l", "v0.9.8.2").stdout.strip(), "dry-run 竟打了 tag"
 
 
+def test_release_wires_forbidden_terms_when_present(two_repos):
+    """反查词表门必须真接上：私仓有 docs/oss/forbidden-terms.txt 就必须传参。"""
+    pri, pub = two_repos
+    _write_notes(pri, "v0.9.8.2")
+    d = os.path.join(pri, "docs", "oss")
+    os.makedirs(d, exist_ok=True)
+    terms = os.path.join(d, "forbidden-terms.txt")
+    with open(terms, "w", encoding="utf-8") as fh:
+        fh.write("示例词\n")
+    _git(pri, "add", os.path.join("docs", "oss", "forbidden-terms.txt"))
+    _git(pri, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "terms")
+    seen = []
+
+    def _exp(cmd, cwd=None):
+        seen.append(list(cmd))
+        return _make_exporter({"a.txt": "x"})(cmd, cwd)
+
+    rep = pb.release("v0.9.8.2", public_dir=pub, private_repo=pri, apply=False,
+                     preflight=_stub_preflight, exporter=_exp)
+    assert rep["ok"], rep
+    assert seen, "导出器未被调用"
+    assert "--forbidden-terms" in seen[0], seen[0]
+    assert seen[0][seen[0].index("--forbidden-terms") + 1] == terms
+
+
+def test_release_omits_forbidden_terms_when_absent(two_repos):
+    """没有词表文件时不得凭空造参（避免因缺文件把发版卡死）。"""
+    pri, pub = two_repos
+    _write_notes(pri, "v0.9.8.2")
+    seen = []
+
+    def _exp(cmd, cwd=None):
+        seen.append(list(cmd))
+        return _make_exporter({"a.txt": "x"})(cmd, cwd)
+
+    rep = pb.release("v0.9.8.2", public_dir=pub, private_repo=pri, apply=False,
+                     preflight=_stub_preflight, exporter=_exp)
+    assert rep["ok"], rep
+    assert "--forbidden-terms" not in seen[0], seen[0]
+
+
 def test_release_apply_commits_tags_and_ledger(two_repos):
     pri, pub = two_repos
     _write_notes(pri, "v0.9.8.2", "v0.9.8.2：发布桥落地")
@@ -142,7 +232,9 @@ def test_release_apply_commits_tags_and_ledger(two_repos):
 def test_release_refuses_existing_tag(two_repos):
     pri, pub = two_repos
     _write_notes(pri, "v0.9.8.2")
-    _git(pub, "tag", "-a", "v0.9.8.2", "-m", "dup")
+    # annotated tag 需 committer 身份；显式 `-c` ⟹ 不依赖宿主全局 git config（Windows 原生实测）。
+    r = _git(pub, "-c", "user.name=t", "-c", "user.email=t@t", "tag", "-a", "v0.9.8.2", "-m", "dup")
+    assert r.returncode == 0, r.stderr
     rep = pb.release("v0.9.8.2", public_dir=pub, private_repo=pri, apply=True, push=False,
                      preflight=_stub_preflight, exporter=_make_exporter({"a.txt": "x"}))
     assert not rep["ok"] and rep["error"] == "TAG_EXISTS", rep

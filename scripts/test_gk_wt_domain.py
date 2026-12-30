@@ -85,17 +85,18 @@ def test_wd_a_api_exists():
     assert "--wt-domain" in cli, "`gatekeeper-cli.sh state-patch` 未开 `--wt-domain` 分支"
 
 
-# ── wd-b：读侧并入域桶（红先）───────────────────────────────────────────────
+# ── wd-b：读侧域桶优先（单槽隔离；2026-12-24 改口径）────────────────────────
 def test_wd_b_read_side_unions_domain_bucket(tmp_path):
+    """有域桶 ⟹ 写面**只**含域桶（单槽隔离，不并入全局单指针）；无域桶/无 token ⟹ 回落原行为。"""
     st = _state(tmp_path, {"wt_domain": {"sess1": ["/mnt/c/x/wtA"]}},
                 worktree="/mnt/c/x/base")
     roots = _active_roots(st, "sess1")
-    assert roots[0] == "/mnt/c/x/base", f"主值应居首：{roots}"
-    assert "/mnt/c/x/wtA" in roots, f"域桶未并入活动写面：{roots}"
-    # 合并顺序：主值 → worktrees_extra → 域桶
+    assert roots == ["/mnt/c/x/wtA"], f"域桶在 ⟹ 应只返回域桶（不并入全局 worktree）：{roots}"
+    # 无域键/他 token ⟹ 原行为：主值 → worktrees_extra
     st2 = _state(tmp_path, {"wt_domain": {"sess1": ["/dom"]}},
                  worktree="/base", worktrees_extra=["/extra"], name=".gk.order")
-    assert _active_roots(st2, "sess1") == ["/base", "/extra", "/dom"]
+    assert _active_roots(st2, "sess1") == ["/dom"]
+    assert _active_roots(st2, "other") == ["/base", "/extra"]
 
 
 # ── wd-c：token 劫持（他 token 桶不可见 + 非 cwd/路径派生）────────────────────
@@ -128,8 +129,12 @@ def test_wd_d_tamper_pollution_ignored(tmp_path):
     for i, (wd, exp_dom) in enumerate(cases):
         st = _state(tmp_path, {"wt_domain": wd}, worktree="/base", name=".gk.t%d" % i)
         roots = _active_roots(st, "s1")
-        assert roots[:1] == ["/base"], f"污染下主值受损：wd={wd!r} got={roots}"
-        assert roots[1:] == exp_dom, f"篡改污染未按 fail-soft 处置：wd={wd!r} got={roots}"
+        if exp_dom:
+            assert roots == exp_dom, (
+                f"域桶在 ⟹ 只返回域桶（fail-soft 过滤后）：wd={wd!r} got={roots}")
+        else:
+            assert roots == ["/base"], (
+                f"无有效域 roots ⟹ 回落主值（fail-soft）：wd={wd!r} got={roots}")
 
 
 # ── wd-e：env 污染（零回归）────────────────────────────────────────────────

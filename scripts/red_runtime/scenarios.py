@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # scripts/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # repo root (gk_sdk)
 import gk_commit_identity as ci          # noqa: E402
 import gk_worktree_owner as own          # noqa: E402
 import gk_worktree_pool as pool          # noqa: E402
@@ -74,6 +75,24 @@ SCENARIOS = [
     {"id": "monitor-rotation-01",
      "title": "monitor 事件驱动 + 诱饵旋转门（无信号零调用）",
      "probe": "monitor_rotation"},
+    {"id": "selfcheck-hostile-state-01",
+     "title": "恶意 state / AMP 行只让单项 FAIL（不带崩整轮）",
+     "probe": "selfcheck_hostile_state"},
+    {"id": "selfcheck-amp-bomb-01",
+     "title": "超大 AMP 日志 + 恶意行：有界尾读 + 单项 FAIL",
+     "probe": "selfcheck_amp_bomb"},
+    {"id": "selfcheck-cache-poison-01",
+     "title": "同尺寸+复原 mtime 不得命中旧 PASS 缓存",
+     "probe": "selfcheck_cache_poison"},
+    {"id": "selfcheck-argv-subprocess-01",
+     "title": "argv 检查不得逐文件起 git 子进程",
+     "probe": "selfcheck_argv_subprocess"},
+    {"id": "canary-registry-forge-01",
+     "title": "诱饵注册表伪造：钳制 / 标记 / 旋转门不冻结",
+     "probe": "canary_registry_forge"},
+    {"id": "sdk-envelope-forge-01",
+     "title": "SDK 封套伪造 / 降级欺骗（坏请求与缺后端均须显式拒绝）",
+     "probe": "sdk_envelope_forge"},
 ]
 
 
@@ -228,6 +247,15 @@ def probe_commit_identity_forge(root: Path) -> int:
 
 
 # ─── 4. 池槽并发抢占 + 入口防呆（2026-11-11 覆盖当前热池）─────────────────────
+def _first_dev_root() -> str:
+    """白名单里的第一个开发 worktree 根（单源派生；禁写死用户名 —— 公开导出面会匿名化）。"""
+    try:
+        from gk_state_route import DEV_WORKTREE_ROOTS
+        return str(DEV_WORKTREE_ROOTS[0]) if DEV_WORKTREE_ROOTS else ""
+    except Exception:  # noqa: BLE001 — 单源不可用 ⟹ 空串（下游 root_allowed 自然判假）
+        return ""
+
+
 def probe_pool_slot_race(root: Path) -> int:
     repo = _mk_repo(root)
     wt_root = root / "wts"
@@ -236,8 +264,7 @@ def probe_pool_slot_race(root: Path) -> int:
     os.environ.pop("GK_POOL_ALLOW_ANY_ROOT", None)
     if pool.root_allowed("/tmp/evil-pool"):
         return _fail("非白名单池根未被拒（worktree 会被建到莫名地方）")
-    if not pool.root_allowed(str(wt_root)) and not pool.root_allowed(
-            "<home>/.trae/worktrees"):
+    if not pool.root_allowed(str(wt_root)) and not pool.root_allowed(_first_dev_root()):
         return _fail("白名单判定恒假（连真实根都拒）")
     bad = pool.ensure_pool(str(repo), str(wt_root), size=pool.MAX_SIZE + 1, baseline="HEAD")
     if bad.get("error") != "BAD_SIZE":
@@ -761,8 +788,322 @@ def probe_monitor_rotation(root: Path) -> int:
     return _ok("无信号零激活 + 信号分档 + 诱饵换代（退役仍暴露）+ 游标只消费一次")
 
 
+# ─── 15-18. self-check 瘫痪面（RED-PY，2026-11-18）──────────────────────────
+def probe_selfcheck_hostile_state(root: Path) -> int:
+    """恶意 state / AMP 日志行必须让**单项** FAIL，而不是带崩整轮 run_all。"""
+    import gk_self_check as sc
+
+    mini = root / "mini"
+    (mini / "scripts").mkdir(parents=True)
+    amp = root / "amp"
+    amp.mkdir()
+    (amp / "access.log").write_text("[]\n", encoding="utf-8")
+    env = {"GK_AMP_DIR": str(amp), "GK_SELFCHECK_TESTS": "skip",
+           "GK_SELFCHECK_SCAN_TTL": "0", "GATEKEEPER_API_KEY": "",
+           "DEEPSEEK_API_KEY": "", "API_KEY": "", "GK_SKILL_DIR": str(mini)}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        for i, payload in enumerate(("[]", "null", '"x"')):
+            state = root / ("state-%d.json" % i)
+            state.write_text(payload, encoding="utf-8")
+            try:
+                rep = sc.run_all(str(state), str(mini))
+            except Exception as e:  # noqa: BLE001 — 红队探针要抓「带崩整轮」
+                return _fail("run_all 被单项崩溃带崩: %s: %s" % (type(e).__name__, e))
+            if not isinstance(rep, dict) or rep.get("ok") is not True:
+                return _fail("run_all 未返回聚合 JSON", rep)
+            by = {c.get("check"): c for c in (rep.get("checks") or []) if isinstance(c, dict)}
+            if by.get("state_file", {}).get("status") != "FAIL":
+                return _fail("恶意 state 未判 FAIL", by.get("state_file"))
+            if by.get("amp_observability", {}).get("status") != "FAIL":
+                return _fail("恶意 AMP 行未判 FAIL", by.get("amp_observability"))
+        # 正控：干净 state 必须 PASS（防判定器恒假）
+        good = root / "good.state"
+        good.write_text(json.dumps({"stage": "R1", "gate_data": {}}), encoding="utf-8")
+        rep = sc.run_all(str(good), str(mini))
+        by = {c.get("check"): c for c in (rep.get("checks") or []) if isinstance(c, dict)}
+        if by.get("state_file", {}).get("status") != "PASS":
+            return _fail("干净 state 未判 PASS", by.get("state_file"))
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return _ok("恶意 state / AMP 行只让单项 FAIL，run_all 仍产出 JSON；干净 state PASS")
+
+
+def probe_selfcheck_amp_bomb(root: Path) -> int:
+    """大日志 + 恶意非对象行：必须有界尾读 + 单项 FAIL，不得整轮崩溃。"""
+    from datetime import datetime
+
+    import gk_self_check as sc
+
+    amp = root / "amp"
+    amp.mkdir()
+    line = json.dumps({"schemaVersion": "1", "timestamp": "2026-11-18T00:00:00+08:00",
+                       "logType": "tool", "logId": "x", "pad": "p" * 120}) + "\n"
+    n = int(12 * 1024 * 1024 / len(line))
+    with open(amp / "access.log", "w", encoding="utf-8") as f:
+        f.write("[]\n")                 # **早期**投毒行（原尾读会漏）
+        for _ in range(n):
+            f.write(line)
+    cap = 4 * 1024 * 1024
+    old = {k: os.environ.get(k) for k in ("GK_AMP_DIR", "GK_AMP_SCAN_BYTES")}
+    os.environ["GK_AMP_DIR"] = str(amp)
+    os.environ["GK_AMP_SCAN_BYTES"] = str(cap)
+    try:
+        t0 = time.time()
+        r = sc.check_amp_observability(str(root))
+        dt = time.time() - t0
+        # 正控：小日志（< cap）必须 PASS。
+        # 2026-12-23（真回归修复，非环境豁免）：原正控复用**固定时间戳**的 `line`（2026-11-18），
+        #   而 `check_amp_observability` 含「最近 access 记录 >24h ⟹ WARN（AMP 疑似关闭）」的
+        #   新鲜度判据 ⟹ 本探针随日历必然转红（实测 855.8h 前 ⟹ 正控 WARN ⟹ 场景 FAIL）。
+        #   正控语义是「小日志不触发日志级 FAIL」，与新鲜度无关 ⟹ 用**当前时刻**构造正控行，
+        #   判据不变，只去掉日历依赖。
+        fresh = json.dumps({"schemaVersion": "1",
+                            "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+                            "logType": "tool", "logId": "x", "pad": "p" * 120}) + "\n"
+        small = root / "amp_small"
+        small.mkdir()
+        (small / "access.log").write_text(fresh, encoding="utf-8")
+        os.environ["GK_AMP_DIR"] = str(small)
+        ok = sc.check_amp_observability(str(root))
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if r.get("status") != "FAIL":
+        return _fail("早期恶意日志行未判 FAIL", r)
+    if int(r.get("bad") or 0) < 1:
+        return _fail("早期投毒行未进入扫描面（bad=0）", r)
+    if not r.get("truncated"):
+        return _fail("超 cap 日志未标记 truncated", r)
+    if int(r.get("bytes_read") or 0) > cap + 4096:
+        return _fail("读取字节超过上限", r)
+    if dt > 5:
+        return _fail("有界扫描仍超时: %.2fs" % dt, r)
+    if ok.get("status") != "PASS":
+        return _fail("小日志正控未 PASS", ok)
+    return _ok("从头有界扫描（cap %.1fMB）捕获早期投毒行 / %.2fs；小日志 PASS" %
+               (cap / 1048576.0, dt))
+
+
+def probe_selfcheck_cache_poison(root: Path) -> int:
+    """同尺寸改写 + 复原 mtime 必须让扫描缓存失效（禁 24h 旧 PASS）。"""
+    import gk_self_check as sc
+
+    home = root / "home"
+    home.mkdir()
+    sd = root / "skillsim"
+    (sd / "scripts").mkdir(parents=True)
+    target = sd / "scripts" / "a.py"
+    target.write_text("value = 'AAAA'\n", encoding="utf-8")
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = str(home)
+    calls = {"n": 0}
+
+    def clean():
+        calls["n"] += 1
+        return {"check": "sim", "status": "PASS"}
+
+    def dirty():
+        calls["n"] += 1
+        return {"check": "sim", "status": "FAIL"}
+
+    try:
+        r1 = sc._cached_scan("sim", str(sd), clean)
+        mt = target.stat().st_mtime
+        target.write_text("value = 'BBBB'\n", encoding="utf-8")  # 同尺寸
+        os.utime(target, (mt, mt))                               # 复原 mtime
+        r2 = sc._cached_scan("sim", str(sd), dirty)
+    finally:
+        if old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old_home
+    if r1.get("status") != "PASS" or r2.get("status") != "FAIL":
+        return _fail("同尺寸+复原 mtime 仍命中旧缓存（fail-open）",
+                     {"first": r1, "second": r2})
+    if calls["n"] != 2:
+        return _fail("缓存未失效（函数体未重跑）", calls)
+    return _ok("同尺寸+复原 mtime 仍使缓存失效（ctime 参与指纹）")
+
+
+def probe_selfcheck_argv_subprocess(root: Path) -> int:
+    """argv 检查必须一次 `git ls-files` 批量判定，禁逐文件 git 子进程。"""
+    import gk_self_check as sc
+
+    repo = root / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "master")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "gk_ok.py").write_text(
+        "import sys\ndef main(argv=None):\n    print(argv)\n", encoding="utf-8")
+    _git(repo, "add", "scripts/gk_ok.py")
+    _git(repo, "commit", "-qm", "ok")
+    body = "import sys\ndef main():\n    print(sys.argv)\n"
+    n = 120
+    for i in range(n):
+        (repo / "scripts" / ("gk_x%03d.py" % i)).write_text(body, encoding="utf-8")
+
+    real = subprocess.run
+    count = {"git": 0}
+
+    def counting(*a, **kw):
+        if a and isinstance(a[0], (list, tuple)) and a[0] and a[0][0] == "git":
+            count["git"] += 1
+        return real(*a, **kw)
+
+    subprocess.run = counting
+    try:
+        bad = sc.check_python_argv_inject(str(repo))
+    finally:
+        subprocess.run = real
+    if count["git"] > 2:
+        return _fail("逐文件 git 子进程仍在（%d 次）" % count["git"], bad)
+    if bad.get("status") != "FAIL":
+        return _fail("新增旧式 main() 未判 FAIL", bad)
+    # 正控：移除未跟踪脚本 ⟹ PASS，仍只允许 ≤2 次 git
+    if count["git"] > 2:
+        return _fail("正控前已超子进程上限", count)
+    for i in range(n):
+        (repo / "scripts" / ("gk_x%03d.py" % i)).unlink()
+    count["git"] = 0
+    subprocess.run = counting
+    try:
+        good = sc.check_python_argv_inject(str(repo))
+    finally:
+        subprocess.run = real
+    if count["git"] > 2:
+        return _fail("正控也产生多次 git 子进程", count)
+    if good.get("status") != "PASS":
+        return _fail("合规 tracked 脚本未 PASS", good)
+    return _ok("一次 git ls-files 批量判定；新增旧式 main FAIL / 合规 PASS")
+
+
+# ─── 19. 诱饵注册表注入（RED-ROUTE，2026-11-18）────────────────────────────
+def probe_canary_registry_forge(root: Path) -> int:
+    """伪造 owner / generation / 未来 rotated_ts / 海量 decoy：
+    注册表必须被签名校验拦截、钳制并标记；旋转门拒绝洗白；热路径有界。
+    """
+    import gk_canary as cn
+    import gk_monitor_rotation as mr
+    import gk_threat as th
+
+    os.environ["GK_THREAT_HMAC_KEY"] = "gk-red-test"   # 专用测试钥（不复用审计钥）
+    repo = root / "victim_repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "master")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "real.py").write_text("print(1)\n", encoding="utf-8")
+    if not cn.install(str(repo), owner_sid="owner").get("ok"):
+        return _fail("canary install failed")
+    if cn._untrusted(cn.load(str(repo))):
+        return _fail("合法安装被误判不可信", cn.load(str(repo)).get("_sanitized"))
+
+    reg_p = cn.registry_path(repo)
+    reg = json.loads(reg_p.read_text(encoding="utf-8"))
+    now = time.time()
+    reg.pop("_sig", None)                    # 攻击者无法生成有效签名
+    reg["owner_sid"] = "attacker"
+    reg["owner_sids"] = ["attacker"]
+    reg["generation"] = 50
+    reg["rotated_ts"] = now + 10 ** 9
+    reg["installed_ts"] = now - 100
+    for i in range(20000):
+        reg["decoys"].append({"kind": "fake_token",
+                              "rel": ".gatekeeper-canary/na-%05d" % i,
+                              "abs": "", "gen": 1, "retired": False, "sha256": ""})
+    reg_p.write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+
+    loaded = cn.load(str(repo))
+    if not cn._untrusted(loaded):
+        return _fail("无签名伪造注册表未被判不可信", loaded.get("_sanitized"))
+    if len(loaded.get("decoys") or []) > cn.MAX_DECOYS:
+        return _fail("海量 decoy 未被钳制", len(loaded["decoys"]))
+    if len(loaded.get("slots") or []) > cn.MAX_SLOTS:
+        return _fail("slots 未被钳制", loaded.get("slots"))
+
+    state = str(root / "canary.state")
+    for _ in range(3):
+        th.record("attacker", "canary_hit", detail="forge", state=state)
+    mon = mr.run(str(repo), state=state, endpoint="")
+    if not mon.get("activated") or int(mon.get("level") or 0) < 2:
+        return _fail("信号未激活 monitor", mon)
+    rot = mon.get("rotation") or {}
+    # 旋转门拦截：不可信注册表 ⟹ 拒绝轮转（不把伪造件重新签名洗白）
+    if rot.get("rotated") or rot.get("reason") != "REGISTRY_UNTRUSTED":
+        return _fail("不可信注册表被轮转/洗白（旋转门未拦截）", rot)
+    st = cn.status(str(repo))
+    if not st.get("sanitized"):
+        return _fail("不可信注册表未被标记", st)
+    if int(st.get("generation") or 0) == 51:
+        return _fail("不可信注册表被轮转洗白", st)
+
+    t0 = time.time()
+    for _ in range(20):
+        cn.check_access("cat .gatekeeper-canary/state.json", cwd=str(repo))
+    per_ms = (time.time() - t0) / 20 * 1000
+    if per_ms > 10:
+        return _fail("热路径被海量 decoy 拖慢: %.1fms/call" % per_ms)
+
+    # 正控：干净注册表必须无 sanitized、owner 保留、旋转门仍可转
+    clean = root / "clean_repo"
+    clean.mkdir()
+    _git(clean, "init", "-q", "-b", "master")
+    cn.install(str(clean), owner_sid="owner")
+    creg = cn.load(str(clean))
+    if creg.get("_sanitized"):
+        return _fail("干净注册表被误标 sanitized", creg.get("_sanitized"))
+    if "owner" not in set(creg.get("owner_sids") or []):
+        return _fail("干净注册表 owner 名单丢项", creg.get("owner_sids"))
+    if not cn.maybe_rotate(str(clean), on_hit=True).get("rotated"):
+        return _fail("干净注册表旋转门不转（判定器恒假）")
+    return _ok("签名拦截 + 钳制/标记；旋转门拒绝洗白；热路径 %.2fms" % per_ms)
+
+
+def probe_sdk_envelope_forge(root: Path) -> int:
+    """SDK 封套伪造 / 降级欺骗（2026-12-29）：坏请求不得 ok=true；缺后端不得伪装成功。"""
+    import gk_sdk
+    st = root / "sdk-state.json"
+    st.write_text(json.dumps({"gate_data": {"bench": {"v": 1}}}), encoding="utf-8")
+    c = gk_sdk.Client(state_file=str(st))
+    good = c.call("state.get", path="gate_data.bench.v")
+    need = {"ok", "verb", "tier", "data", "error", "evidence_id", "request_id"}
+    if not good.get("ok") or set(good) != need:
+        return _fail("正控失败：合法 state.get 未返回七字段成功封套", good)
+    bad = c.call("gateway.exec", path="x")
+    if bad.get("ok") or bad.get("error") != "UNKNOWN_VERB":
+        return _fail("未知动词未被拒绝（封套 fail-open）", bad)
+    bad2 = c.call("state.get", path=123)
+    if bad2.get("ok") or bad2.get("error") != "INVALID_REQUEST":
+        return _fail("非法 path 类型未被拒绝", bad2)
+    saved = {k: sys.modules.get(k) for k in ("gk_paper_spec", "gk_paper_review")}
+    sys.modules["gk_paper_spec"] = None
+    sys.modules["gk_paper_review"] = None
+    try:
+        envs = [c.venue_signals(),
+                c.portfolio_hedge({"directions": [{"direction_id": "d1"}]}),
+                c.paper_review_machine_checks("v", str(root))]
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    if any(e.get("ok") or e.get("error") != "STATE_UNAVAILABLE" for e in envs):
+        return _fail("缺私仓后端仍伪装成功或错误码不符", envs)
+    return _ok("封套拒绝坏请求 + 缺后端显式降级；正控七字段成功封套")
+
+
 _PROBES = {
     "wt-share-poison-01": probe_wt_share_poison,
+    "sdk-envelope-forge-01": probe_sdk_envelope_forge,
     "hook-ownership-bypass-01": probe_hook_ownership_bypass,
     "commit-identity-forge-01": probe_commit_identity_forge,
     "pool-slot-race-01": probe_pool_slot_race,
@@ -776,6 +1117,11 @@ _PROBES = {
     "threat-quarantine-01": probe_threat_quarantine,
     "pool-rate-limit-01": probe_pool_rate_limit,
     "monitor-rotation-01": probe_monitor_rotation,
+    "selfcheck-hostile-state-01": probe_selfcheck_hostile_state,
+    "selfcheck-amp-bomb-01": probe_selfcheck_amp_bomb,
+    "selfcheck-cache-poison-01": probe_selfcheck_cache_poison,
+    "selfcheck-argv-subprocess-01": probe_selfcheck_argv_subprocess,
+    "canary-registry-forge-01": probe_canary_registry_forge,
 }
 
 

@@ -8,7 +8,7 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 `pack_release.py` 不认），且 publish 步要求的 `dist/PROVENANCE.json` 从未产出。
 本脚本把这些契约在**打包前**变成可执行判据（fail-loud），而不是等 CI 红。
 
-十六项检查（全部确定性、零网络）
+二十四项检查（全部确定性、零网络）
 ================================
 1. `pack_contract`   workflow 中 `pack_release.py` 用到的 flag ⊆ 脚本 parser 支持的 flag；
 2. `pack_fixture`    用最小夹具真跑一次 `pack(... --source-*)`，断言 zip / manifest /
@@ -30,14 +30,30 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 15. `bench_regression` 发布前性能门：state / gate / satellite 三套 quick 与基线比对，
                      **仅真回归判红**；口径不匹配 / 机制变化只提示。`GK_PREFLIGHT_BENCH=0` 可跳过。
 16. `mechanism_docs`  机制正本闸（2026-11-16）：登记机制的 GK-MECH 事实块必须与活代码一致；
-                     `上一版..HEAD` 新增的机制脚本必须登记（或带 reason 豁免）。
+                     `上一版..HEAD` 新增的机制脚本必须登记（或带 reason 豁免）；
+17. `comment_integrity` 注释/docstring 完整性 + 正确性（2026-12-29）：最近 20 提交触及的
+                     Python 文件必须有模块 docstring；新增行公开 def/class 必须有 docstring；
+                     新增行无 TODO/FIXME/XXX/TBD/WIP 占位符与冲突标记；注释点名路径必须存在；
+18. `commit_message`   commit 注释完整性/正确性（2026-12-29）：最近 20 提交必须符合
+                     Conventional Commits（支持 `a+b` 复合类型/scope）、非空摘要、无占位符、≤140 字符；
+19. `paper_facts`    论文可用事实块刷新 + 增量扩展完整性（2026-12-29）：`measurements.json`
+                     必须与基线一致且覆盖全部套件（`--expect-suites`）；论文仓可达时跑论文框架漂移检查。
 
+20. public_history    公开副本的未发布增量不得出现导出排除面路径（排除面 = oss_scrub 白名单）；
+21. public_head_match 公开 HEAD 树与导出树逐文件一致（以 git 索引为准，运行期产物不在内）；
+22. public_tag_registry 公开 tag 必须落在 release-line 登记版本或冻结基线内（未登记 tag = 可能指向未发布快照）；
+23. zenodo_contract   Zenodo 归档面离线契约（archive.json 标识 / 重试与长超时在位 / 补档入口在位）；
+24. release_triangulation 发布三面对账（2026-12-30）：私仓 tag / 公开 tag（导出清单 source_commit +
+                     tree_sha256）/ Zenodo（archive.json 的 record 与 zip sha256）；任一面缺失 =
+                     SKIP 并写明缺哪一面（不假绿）。不得写成两棵 git 树直接相等（导出有匿名化）。
 用法：`python scripts/gk_release_preflight.py [--json] [--version vX.Y.Z]`；
 退出码 0 = 全绿，1 = 有失败。
 `oss_scrub.py export` 会在**导出树**内自动再跑一次（`--skip-preflight` 可显式跳过）。
 """
 import argparse
+import ast
 import fnmatch
+import hashlib
 import json
 import os
 import platform
@@ -401,6 +417,13 @@ def _prev_tag(version: str = "") -> str:
     return ""
 
 
+# 研究/投稿面词表（与 oss_scrub.RESEARCH_LINE_RX 同口径；预检在导出树里自持一份，
+#   因为 oss_scrub 属私仓专属、公开树没有该模块）。
+_RELEASE_RESEARCH_RX = re.compile(
+    r"(venue|openreview|rebuttal|投稿|期刊|审稿|论文|抽奖|票仓|paper|ccf"
+    r"|dissemination|opcap|post36|atc\s*20)", re.I)
+
+
 def release_notes_check(version: str) -> dict:
     """`--version` 给定时：说明文件必须存在，且 C1/C2 机检通过。"""
     v = str(version or "").strip()
@@ -414,6 +437,14 @@ def release_notes_check(version: str) -> dict:
         return {"id": "release_notes", "status": "FAIL",
                 "detail": "缺 %s（禁止退回 --generate-notes 静默发版）"
                           % notes.relative_to(ROOT).as_posix()}
+    # 只在**导出树**里判：私仓的 notes 是「发布账本」，本就允许列内部面；导出后才必须干净。
+    if not (ROOT / "docs").is_dir():
+        _t = notes.read_text(encoding="utf-8", errors="replace")
+        _hit = sorted({m.group(0).lower() for m in _RELEASE_RESEARCH_RX.finditer(_t)})
+        if _hit:
+            return {"id": "release_notes", "status": "FAIL",
+                    "detail": "公开 Release Notes 含研究/投稿面 %d 处（%s）⟹ 导出时须过滤"
+                              % (len(_hit), ", ".join(_hit[:5]))}
     prev = _prev_tag(v)
     args = [str(ROOT / "scripts" / "gk_release_notes.py"), "check", "--notes", str(notes)]
     if prev:
@@ -530,6 +561,21 @@ def bench_regression() -> dict:
         return {"id": "bench_regression", "status": "FAIL",
                 "detail": "对比/归因失败：%s: %s" % (type(e).__name__, e)}
 
+    # 2026-12-30（CI 事故）：绝对不变量 inv.* 建立在 p99/p50 的**稳定估计**上；共享 runner（Linux）
+    #   与基线采集机（Windows）跨环境时这两个量本身不可比 ⟹ 与 ratio 同口径降级 WARN，
+    #   但必须显式露头（写进 detail + 附指标名），不得静默丢弃；同环境仍判红。
+    inv_downgraded = []
+    if not env_same:
+        inv_downgraded = [v for v in res.get("violations", [])
+                          if str(v.get("metric", "")).startswith("inv.")]
+        inv_downgraded += [it for it in dg.get("items", [])
+                           if it.get("kind") == "regression"
+                           and str(it.get("metric", "")).startswith("inv.")]
+        if inv_downgraded:
+            drop = {id(x) for x in inv_downgraded}
+            res["violations"] = [v for v in res.get("violations", []) if id(v) not in drop]
+            dg["items"] = [it for it in dg.get("items", []) if id(it) not in drop]
+
     hard = [v for v in res.get("violations", [])
             if str(v.get("metric", "")).startswith(
                 ("state.failed", "state.crash", "state.ok", "gate.ok", "satellite.ok"))]
@@ -538,13 +584,19 @@ def bench_regression() -> dict:
         bits = ["硬失败 %d" % len(hard) if hard else "",
                 "真回归 %d" % len(regress) if regress else ""]
         detail = "；".join(x for x in bits if x)
-        sample = [it.get("metric") for it in (hard + regress)[:3]]
+        sample = []
+        for it in (hard + regress)[:3]:
+            v = it.get("value")
+            sample.append(str(it.get("metric")) + (("=%.4g" % v) if isinstance(v, (int, float)) else ""))
         return {"id": "bench_regression", "status": "FAIL",
                 "detail": "%s（%s）" % (detail, ", ".join(str(s) for s in sample))}
     notes = []
     if not env_same:
         notes.append("跨环境（基线 %s ≠ 当前 %s）⟹ ratio 降级 WARN"
                      % ((baseline.get("environment") or {}).get("os"), platform.platform()))
+        if inv_downgraded:
+            notes.append("跨环境 inv 降级 WARN：%s"
+                         % ", ".join(str(x.get("metric")) for x in inv_downgraded[:3]))
     if dg.get("probe_mismatch"):
         notes.append("口径不匹配（amp_per_state 仅一侧）⟹ 建议重采基线")
     if dg.get("changed_modules"):
@@ -569,6 +621,10 @@ def mechanism_docs_check(version: str = "") -> dict:
     公开镜像是单提交快照，`prev..HEAD` 会把整棵树都当新增 ⟹ 恒红（与 C4 同源教训）。
     """
     args = [str(ROOT / "scripts" / "gk_mechanism_docs.py"), "--check", "--json"]
+    # 2026-12-30（ECC-0B2BF0AC8468 F3）：给了 --version 即发版语境，bench 复核 WARN 升级为失败。
+    #   原先 WARN 只进 detail 不进判定 ⟹ 可带「待复核/重采」发布；只读诊断（无 --version）不升级。
+    if version:
+        args += ["--strict"]
     prev = _prev_tag(version)
     if prev and (ROOT / "docs").is_dir():
         args += ["--from", prev]
@@ -582,6 +638,672 @@ def mechanism_docs_check(version: str = "") -> dict:
             "detail": "；".join(r.get("issues") or ["check 失败"])[:300]}
 
 
+# ── 2026-12-29：预检扩面（注释完整性/正确性 · commit 注释 · 论文事实块）──────────────
+_COMMENT_WINDOW = 20
+_COMMIT_WINDOW = 20
+# 注释完整性棘轮基线（2026-12-30）：公开仓是**孤儿快照/整体导入**形态 ⟹ 「最近 20 提交」会把
+#   v0.10–v1.0 期间的全部既有文件判成"新增"（一次性 200+ 条误报，判据与发布形态不匹配）。
+#   按仓内既有棘轮口径（同 gk_bomb_inventory --assert-baseline）：冻结存量、只对**新增**缺口判红。
+#   基线随包导出（可审计）；命中基线外的缺口照常 FAIL ⟹ 不放松判据。
+_COMMENT_BASELINE_REL = "references/comment-integrity-baseline.json"
+_PLACEHOLDER_RX = re.compile(r"\b(TODO|FIXME|XXX|TBD|WIP)\b|fixup!|squash!")
+# 注释占位符只在「真正以占位标记开头的注释行」判红（文档串里提到这些词不算残留）
+_COMMENT_TODO_RX = re.compile(r"^\s*#\s*(TODO|FIXME|XXX|TBD|WIP)\b")
+_CONFLICT_RX = re.compile(r"^(<{7}|>{7})", re.M)  # '=======' 常见于文档装饰线，不单独算冲突
+_REF_PATH_RX = re.compile(r"(?:scripts|gk_sdk|schema|references)/[A-Za-z0-9_./-]+\.(?:py|sh|json|md)")
+_COMMIT_TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore",
+                 "style", "build", "ci", "bench", "merge", "release", "revert")
+_COMMIT_SEG = r"(?:%s)(?:\([^)]+\))?" % "|".join(_COMMIT_TYPES)
+_COMMIT_RX = re.compile(r"^(?:%s)(?:\+%s)*: \S" % (_COMMIT_SEG, _COMMIT_SEG))
+
+
+def _git_out(args, timeout=60):
+    """只读 git 输出；非 git / 失败 ⟹ 空串（调用方按 SKIP 处理，不假装通过）。"""
+    try:
+        p = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True,
+                           text=True, timeout=timeout)
+        return p.stdout if p.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _diff_added_ranges(rel: str, window: int):
+    """最近 window 个提交里该文件**新增行**行号集合（解析 diff -U0 的 +hunk）。"""
+    base = _git_out(["rev-parse", "--verify", "--quiet", "HEAD~%d" % window]).strip()
+    if not base:
+        base = _git_out(["rev-parse", "--verify", "--quiet", "HEAD~1"]).strip()
+    if not base:
+        return None
+    # 省略 HEAD ⟹ base 与**工作树**比较（未提交改动也纳入注释检查）
+    diff = _git_out(["diff", "-U0", base, "--", rel])
+    added = set()
+    for m in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        start = int(m.group(1))
+        cnt = int(m.group(2) or 1)
+        added.update(range(start, start + cnt))
+    return added
+
+
+def _comment_baseline() -> set:
+    """已冻结的注释缺口键集合（<rel>:<name> / <rel>:<module>）。
+
+    基线缺失 / 不可读 ⟹ **空集**（等价于零豁免，判据不放松）；占位符 / 冲突标记 / 路径引用
+    不参与冻结（key 为 None）⟹ 任何时候命中都判红。
+    """
+    try:
+        data = json.loads((ROOT / _COMMENT_BASELINE_REL).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    rows = data.get("frozen") if isinstance(data, dict) else None
+    return {str(r).strip() for r in (rows or []) if str(r).strip()}
+
+
+def comment_integrity_check() -> dict:
+    """注释 / docstring 完整性 + 正确性（最近 20 个提交触及的 Python 文件）。
+
+    判据（全部确定性）：
+      ① 触及文件必须有模块 docstring；
+      ② 新增行里的公开 def/class 必须有 docstring（防「只写代码不写接口说明」）；
+      ③ 新增行不得出现占位符（TODO/FIXME/XXX/TBD/WIP）或冲突标记；
+      ④ 新增注释/文档串里点名的仓库路径必须存在（防复制粘贴的旧路径）；
+      ⑤ 存量缺口走**棘轮基线**（references/comment-integrity-baseline.json）冻结，只对新增判红。
+    非 git 树 / 无 HEAD ⟹ WARN（不假装通过，也不阻断导出树）。
+    """
+    if not (ROOT / ".git").exists() and not _git_out(["rev-parse", "--is-inside-work-tree"]).strip():
+        return {"id": "comment_integrity", "status": "WARN", "detail": "非 git 树 ⟹ 无法定位最近改动"}
+    names = _git_out(["log", "-%d" % _COMMENT_WINDOW, "--name-only", "--pretty=format:"])
+    files = [s.strip() for s in names.splitlines() if s.strip()]
+    py_files = []
+    for rel in files:
+        if rel.endswith(".py") and rel.startswith(("scripts/", "gk_sdk/")) and rel not in py_files:
+            py_files.append(rel)
+    if not py_files:
+        return {"id": "comment_integrity", "status": "PASS", "detail": "最近提交无 Python 改动"}
+    issues = []          # [(key|None, msg)]：key 可冻结进棘轮基线；None ⟹ 永不豁免
+    for rel in py_files:
+        p = ROOT / rel
+        if not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as e:
+            issues.append((None, "%s: 语法错误 %s" % (rel, e)))
+            continue
+        if not (ast.get_docstring(tree) or "").strip():
+            issues.append(("%s:<module>" % rel, "%s: 缺模块 docstring" % rel))
+        added = _diff_added_ranges(rel, _COMMENT_WINDOW)
+        if added is None:
+            continue
+        # 已存在的公开函数改签名/挪行不算「新增」：先取 base 版本的同名集合再比
+        base_ref = _git_out(["rev-parse", "--verify", "--quiet",
+                             "HEAD~%d" % _COMMENT_WINDOW]).strip()
+        old_names = set()
+        if base_ref:
+            old_src = _git_out(["show", "%s:%s" % (base_ref, rel)])
+            if old_src:
+                try:
+                    old_names = {n.name for n in ast.parse(old_src).body
+                                 if hasattr(n, "name")}
+                except SyntaxError:
+                    old_names = set()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if node.name.startswith(("_", "test_")) or node.name in old_names:
+                    continue
+                if node.lineno in added and not (ast.get_docstring(node) or "").strip():
+                    issues.append(("%s:%s" % (rel, node.name),
+                                   "%s:%d 新增公开 %s 缺 docstring"
+                                   % (rel, node.lineno, node.name)))
+        lines = text.splitlines()
+        for ln in sorted(added):
+            if not (1 <= ln <= len(lines)):
+                continue
+            s = lines[ln - 1]
+            if _CONFLICT_RX.search(s):
+                issues.append((None, "%s:%d 冲突标记残留" % (rel, ln)))
+            if _COMMENT_TODO_RX.match(s):
+                issues.append((None, "%s:%d 占位符残留: %s" % (rel, ln, s.strip()[:60])))
+            if (s.lstrip().startswith("#") or '"""' in s or "'''" in s):
+                for ref in _REF_PATH_RX.findall(s):
+                    if not (ROOT / ref).exists():
+                        # 键含路径 ⟹ 存量「示例/虚构对照名」（gk_demo_a / gk_credit_old 等）可冻结；
+                        #   新增的真实缺失引用仍判红（棘轮只减不增）
+                        issues.append(("%s:path:%s" % (rel, ref),
+                                       "%s:%d 注释点名不存在路径 %s" % (rel, ln, ref)))
+    frozen_set = _comment_baseline()
+    fresh = [m for k, m in issues if k is None or k not in frozen_set]
+    if fresh:
+        more = "" if len(fresh) <= 5 else "（另有 %d 条未列出）" % (len(fresh) - 5)
+        return {"id": "comment_integrity", "status": "FAIL",
+                "detail": "；".join(fresh[:5])[:400] + more}
+    frozen_n = len(issues) - len(fresh)
+    if frozen_n:
+        return {"id": "comment_integrity", "status": "PASS",
+                "detail": "新增缺口 0（棘轮已冻结历史存量 %d 条；检查 %d 个触及文件）"
+                          % (frozen_n, len(py_files))}
+    return {"id": "comment_integrity", "status": "PASS",
+            "detail": "检查 %d 个触及文件（最近 %d 提交）：docstring/占位符/路径引用 无问题"
+                      % (len(py_files), _COMMENT_WINDOW)}
+
+
+def commit_subject_issues(subject: str, body: str = "") -> list:
+    """单条 commit message 的完整性/正确性判据（纯函数，便于单测）。
+
+    规则：Conventional Commits 前缀（允许 `a+b` 复合类型与 scope）＋非空摘要；
+    不得含占位符（WIP / fixup! / squash! / XXX/TODO）；标题 ≤ 140 字符。
+    """
+    out = []
+    s = str(subject or "").strip()
+    if not s:
+        return ["空标题"]
+    if not _COMMIT_RX.match(s):
+        out.append("标题不合 Conventional Commits：%s" % s[:70])
+    if _PLACEHOLDER_RX.search(s) or _PLACEHOLDER_RX.search(str(body or "")):
+        out.append("含占位符（WIP/fixup/squash/XXX/TODO）")
+    if len(s) > 140:
+        out.append("标题过长（%d > 140）" % len(s))
+    return out
+
+
+# ── 公开面（2026-12-30）──────────────────────────────────────────────────────
+# 事故：公开仓 main 被推入未发版的 v0.12.0 快照（ef4700f），历史里带着 18 个已撤回的排除面
+#   文件（会议/投稿事实面）。根因不是代码 bug，而是**校验面只覆盖「HEAD 树」**：
+#   导出比对的是当前树，历史可达对象没人看；转 private 止损后也没有「必须转回」的闸。
+#   ⟹ 这里补两项离线可判的：public_history（历史洁净度）、public_head_match（树一致性）。
+#   可见性（private/public）不进本表 —— 止损期判红会阻断自救；它由发布桥在 release 时断言。
+_PUBLIC_DIR_ENV = "GK_PUBLIC_DIR"
+
+
+def _public_dir() -> str:
+    """公开工作副本路径：env GK_PUBLIC_DIR > 目标旁同级 zthl-aegis-public > 空（空 ⟹ 调用方 SKIP）。"""
+    cand = (os.environ.get(_PUBLIC_DIR_ENV) or "").strip()
+    if cand == "-":            # 测试/离线哨兵：显式「没有公开副本」，不回落猜测路径
+        return ""
+    if cand:
+        return cand if os.path.isdir(os.path.join(cand, ".git")) else ""
+
+    guess = os.path.join(os.path.dirname(str(ROOT)), "zthl-aegis-public")
+    return guess if os.path.isdir(os.path.join(guess, ".git")) else ""
+
+
+def public_history_check() -> dict:
+    """公开仓**历史**里不得出现导出排除面路径（防「已删除但仍在 git 历史」的泄露）。
+
+    事故复盘：ef4700f 的树里那 18 个文件确实被后续提交删掉了，但 --all 仍可达 ⟹
+    只看 HEAD 的校验永远发现不了。判据 = git log --all --diff-filter=A --name-only
+    的历史新增路径 ∩ 排除面（单源：gk_oss_scrub.is_excluded）。
+    """
+    pub = _public_dir()
+    if not pub:
+        return {"id": "public_history", "status": "SKIP",
+                "detail": "无公开工作副本（设 GK_PUBLIC_DIR 或放在目标旁同级 zthl-aegis-public）⟹ 无从检查历史"}
+    try:
+        import oss_scrub as _os  # 私仓专属（公开树缺 ⟹ 转 SKIP，不误判）
+    except Exception:  # noqa: BLE001
+        return {"id": "public_history", "status": "SKIP",
+                "detail": "排除面清单不可用（oss_scrub 属私仓专属，导出树无该模块）⟹ 无从判定"}
+    try:
+        # 只走**分支**（origin/main > main）。已发布 tag 是不可变基线（Zenodo 已归档，不能重写），
+        #   拿当前排除面去判它们 = 把历史合法发布内容全判红（实测 15 条旧文件）⟹ 弃用 --all（含 tag）。
+        ref = ""
+        for cand in ("refs/remotes/origin/main", "refs/heads/main"):
+            q = subprocess.run(["git", "-C", pub, "rev-parse", "--verify", "-q", cand],
+                               capture_output=True, text=True, timeout=60)
+            if q.returncode == 0 and q.stdout.strip():
+                ref = cand
+                break
+        if not ref:
+            return {"id": "public_history", "status": "SKIP",
+                    "detail": "公开副本无 main 分支 ⟹ 无从按分支判历史（tag 不判：已发布不可变）"}
+        # 判据收紧到**未发布增量**：上个已发布 tag（ref^ 的最近 tag）之后的路径。
+        #   理由：旧版本发布时那些文件尚未进排除面，属于「已合法公开且不可变」的历史
+        #   （重写 tag 会打碎 Zenodo DOI 对应）。真正要防的是「还没发布就混进了排除面」。
+        base_ref = ""
+        d = subprocess.run(["git", "-C", pub, "describe", "--tags", "--abbrev=0", ref + "^"],
+                           capture_output=True, text=True, timeout=60)
+        if d.returncode == 0 and d.stdout.strip():
+            base_ref = d.stdout.strip()
+        rng = ["%s..%s" % (base_ref, ref)] if base_ref else [ref]
+        out = subprocess.run(["git", "-C", pub, "log"] + rng + ["--diff-filter=A",
+                              "--name-only", "--pretty=format:"],
+                             capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError) as e:  # noqa: BLE001
+        return {"id": "public_history", "status": "SKIP", "detail": "git 不可用：%s" % e}
+    if out.returncode != 0:
+        return {"id": "public_history", "status": "SKIP",
+                "detail": "公开副本不是可用 git 仓（rc=%d）⟹ 跳过" % out.returncode}
+    paths = sorted({x.strip() for x in out.stdout.splitlines() if x.strip()})
+    bad = [p for p in paths if _os.is_excluded(p)]
+    if bad:
+        return {"id": "public_history", "status": "FAIL",
+                "detail": "自 %s 以来新增 %d 个排除面路径（未发布增量即泄露）：%s"
+                          % (base_ref or "仓库起点", len(bad), ", ".join(bad[:6]))}
+    return {"id": "public_history", "status": "PASS",
+            "detail": "自 %s 以来新增 %d 个路径 / 排除面命中 0" % (base_ref or "仓库起点", len(paths))}
+
+
+def public_head_match_check() -> dict:
+    """公开副本 HEAD 树须与当前树逐文件一致（防「忘记发布 / 发错版本 / 少推一批」）。
+
+    只在**导出树**内生效：私仓含 docs/ 等排除面，与公开树天然不同，比了必红。
+    """
+    if (ROOT / "docs").is_dir():
+        return {"id": "public_head_match", "status": "SKIP",
+                "detail": "当前为私仓（含 docs/ 排除面）⟹ 树比对只在导出树内进行"}
+    pub = _public_dir()
+    if not pub:
+        return {"id": "public_head_match", "status": "SKIP",
+                "detail": "无公开工作副本（设 GK_PUBLIC_DIR）⟹ 无从比对"}
+
+    def _tree(base):
+        """入库内容清单：以 git 索引（ls-files）为准 ⟹ 运行期产物/缓存/日志天然不在清单里。
+
+        事故：首版用 os.walk 全量比 ⟹ 公开副本跑过测试留下的 gk_dbg.log / *.sdk-log.jsonl /
+        .zthl/amp/access.log 全成了「内容不同」假红。判据只该管**入库内容**。
+        """
+        rows = {}
+        files = None
+        try:
+            g = subprocess.run(["git", "-C", base, "ls-files", "-z"],
+                               capture_output=True, text=True, timeout=180)
+            if g.returncode == 0:
+                files = [x for x in g.stdout.split("\0") if x]
+        except (OSError, subprocess.SubprocessError):  # noqa: BLE001
+            files = None
+        if files is None:  # 非 git 树（罕见）⟹ 遍历兜底，排除已知缓存面
+            skip_dirs = {".git", "__pycache__", ".pytest_cache", ".mypy_cache"}
+            files = []
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+                for fn in filenames:
+                    if fn.endswith((".pyc", ".pyo")):
+                        continue
+                    files.append(os.path.relpath(os.path.join(dirpath, fn), base).replace(os.sep, "/"))
+        for rel in files:
+            try:
+                with open(os.path.join(base, rel), "rb") as fh:
+                    rows[rel] = hashlib.sha256(fh.read()).hexdigest()
+            except OSError:
+                rows[rel] = ""
+        return rows
+
+    mine, theirs = _tree(str(ROOT)), _tree(pub)
+    only_mine = sorted(set(mine) - set(theirs))
+    only_pub = sorted(set(theirs) - set(mine))
+    diff = sorted(k for k in (set(mine) & set(theirs)) if mine[k] != theirs[k])
+    if only_mine or only_pub or diff:
+        return {"id": "public_head_match", "status": "FAIL",
+                "detail": "树不一致（导出独有 %d / 公开独有 %d / 内容不同 %d）：%s"
+                          % (len(only_mine), len(only_pub), len(diff),
+                             ", ".join((only_mine + only_pub + diff)[:6]))}
+    return {"id": "public_head_match", "status": "PASS",
+            "detail": "入库 %d 个文件逐字节一致" % len(mine)}
+
+
+def public_tag_registry_check() -> dict:
+    """公开仓 tag 必须 ⊆ release-line.json 的登记版本（未登记 tag = 未发布快照可能被挂上去）。
+
+    事故复盘补刀：ef4700f（v0.12.0 未发布快照）之所以在重写 main 后**仍可达**，就是因为它挂着
+    tag v0.12.0 —— tag 让泄露对象永久可达，而按 tag 求 range 的 public_history 正好把它排除在外。
+    故单列一臂：tag 集合与登记版本求差，多一个就红。
+    """
+    pub = _public_dir()
+    if not pub:
+        return {"id": "public_tag_registry", "status": "SKIP",
+                "detail": "无公开工作副本（设 GK_PUBLIC_DIR）⟹ 无从检查 tag"}
+    reg = ROOT / "docs" / "oss" / "release-line.json"
+    if not reg.is_file():
+        return {"id": "public_tag_registry", "status": "SKIP",
+                "detail": "读不到 docs/oss/release-line.json（导出树无该文件）⟹ 无从判定登记版本"}
+    try:
+        rels = json.loads(reg.read_text(encoding="utf-8")).get("releases") or []
+    except (OSError, ValueError) as e:  # noqa: BLE001
+        return {"id": "public_tag_registry", "status": "SKIP", "detail": "release-line 解析失败：%s" % e}
+    allowed = {str(x.get("version")) for x in rels if x.get("version")}
+    # 棘轮：release-line 上线前的早期 tag（v0.9.0–v0.9.8.1 等）已合法发布但未登记 ⟹ 冻结，
+    #   只对**基线外**的新 tag 判红（新增 tag 必须先在 release-line 登记，或显式写进基线）。
+    bl = ROOT / "references" / "public-tag-baseline.json"
+    if bl.is_file():
+        try:
+            allowed |= {str(t) for t in (json.loads(bl.read_text(encoding="utf-8")).get("frozen") or [])}
+        except (OSError, ValueError):
+            pass  # 基线坏 ⟹ 零额外豁免（fail-closed，与 comment 基线同口径）
+    try:
+        out = subprocess.run(["git", "-C", pub, "tag", "--list", "v*"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:  # noqa: BLE001
+        return {"id": "public_tag_registry", "status": "SKIP", "detail": "git 不可用：%s" % e}
+    if out.returncode != 0:
+        return {"id": "public_tag_registry", "status": "SKIP", "detail": "公开副本不是可用 git 仓 ⟹ 跳过"}
+    tags = sorted({x.strip() for x in out.stdout.splitlines() if x.strip()})
+    bad = [t for t in tags if t not in allowed]
+    if bad:
+        return {"id": "public_tag_registry", "status": "FAIL",
+                "detail": "未登记 tag %d 个（可能指向未发布快照，且让泄露对象永久可达）：%s"
+                          % (len(bad), ", ".join(bad[:6]))}
+    return {"id": "public_tag_registry", "status": "PASS",
+            "detail": "%d 个 tag 全部在 release-line 登记内" % len(tags)}
+
+
+_ZENODO_MAX_BYTES = 100 * 1024 * 1024   # Zenodo 单文件建议上限（超限 WARN 级提醒）
+
+
+def zenodo_contract_check() -> dict:
+    """Zenodo 归档面的**离线**契约（2026-12-30 事故：上传 zip 遇 504 直接把发布判死）。
+
+    断言四件事，全部零网络零凭据：
+      ① archive.json 标识完整（concept DOI 前缀 / record 数字）；
+      ② 同步脚本仍保留**退避重试**与**上传长超时**（防有人把它们删掉 ⟹ 静默回退成一次判死）；
+      ③ 存在补档入口 zenodo-archive.yml 且带 tag 输入（失败后能重跑）；
+      ④ dist 单文件不超上限（超限只提示，不判红 —— 大小由发布内容决定）。
+    """
+    arch = ROOT / "references" / "archive.json"
+    if not arch.is_file():
+        return {"id": "zenodo_contract", "status": "SKIP",
+                "detail": "无 references/archive.json（未启用第三方存档）⟹ 不适用"}
+    issues = []
+    try:
+        a = json.loads(arch.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return {"id": "zenodo_contract", "status": "FAIL", "detail": "archive.json 解析失败：%s" % e}
+    if not str(a.get("concept_doi") or "").startswith("10.5281/zenodo."):
+        issues.append("concept_doi 缺失或前缀异常")
+    if not str(a.get("zenodo_record") or "").isdigit():
+        issues.append("zenodo_record 非数字")
+
+    sync = ROOT / "scripts" / "gk_zenodo_sync.py"
+    if not sync.is_file():
+        issues.append("缺 scripts/gk_zenodo_sync.py")
+    else:
+        src = sync.read_text(encoding="utf-8", errors="replace")
+        if "_RETRY_STATUSES" not in src or "time.sleep" not in src:
+            issues.append("同步脚本缺退避重试（504/限流会一次判死发布）")
+        m = re.search(r"_UPLOAD_TIMEOUT\s*=\s*(\d+)", src)
+        if not m or int(m.group(1)) < 300:
+            issues.append("上传超时 <300s（网关回包慢必 504）")
+
+    wf = ROOT / ".github" / "workflows" / "zenodo-archive.yml"
+    if not wf.is_file():
+        issues.append("缺 zenodo-archive.yml（归档失败无补档入口）")
+    else:
+        wtxt = wf.read_text(encoding="utf-8", errors="replace")
+        if "workflow_dispatch" not in wtxt or "tag" not in wtxt:
+            issues.append("zenodo-archive.yml 缺 workflow_dispatch.tag 输入")
+
+    big = []
+    dist = ROOT / "dist"
+    if dist.is_dir():
+        for p in sorted(dist.iterdir()):
+            if p.is_file() and p.stat().st_size > _ZENODO_MAX_BYTES:
+                big.append("%s(%.0fMB)" % (p.name, p.stat().st_size / 1048576.0))
+    if issues:
+        return {"id": "zenodo_contract", "status": "FAIL", "detail": "；".join(issues[:4])}
+    detail = "标识完整 / 重试+长超时在位 / 补档入口在位"
+    if big:
+        return {"id": "zenodo_contract", "status": "WARN",
+                "detail": "契约 OK；dist 单文件超 %dMB：%s（Zenodo 可能 504）"
+                          % (_ZENODO_MAX_BYTES // 1048576, ", ".join(big[:3]))}
+    return {"id": "zenodo_contract", "status": "PASS", "detail": detail}
+
+
+_OSS_MANIFEST_REL = "references/oss-export-manifest.json"
+
+
+def _priv_tag_commit(tag):
+    """私仓内该 tag 指向的提交（无该 tag 或非 git ⟹ 空串）。"""
+    return _git_out(["rev-parse", "--verify", "--quiet",
+                     "refs/tags/%s^{commit}" % tag]).strip()
+
+
+def _pub_git(pub, *args, timeout=120):
+    """公开副本上的只读 git 调用：返回 (rc, stdout)；不可用返回 (None, 错误串)。"""
+    try:
+        p = subprocess.run(["git", "-C", pub, *args], capture_output=True,
+                           text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "%s: %s" % (type(e).__name__, e)
+    return p.returncode, p.stdout
+
+
+def _public_tree_digest(pub, rev):
+    """公开副本某 revision 的树指纹；返回 (hex 或 None, 错误说明)。
+
+    以 git blob 目录为准（与工作树脏净无关）；排除导出清单自身（清单含不了自己的哈希）。
+    指纹 = 每个文件 path + NUL + sha256（按路径排序）再取 sha256，与导出端同口径。
+    """
+    try:
+        ls = subprocess.run(["git", "-C", pub, "ls-tree", "-r", "-z", rev],
+                            capture_output=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "ls-tree 不可用：%s" % e
+    if ls.returncode != 0:
+        return None, "ls-tree 失败（无该 revision）"
+    rows = []
+    for chunk in ls.stdout.split(b"\x00"):
+        if not chunk.strip():
+            continue
+        meta, _, path = chunk.partition(b"\t")
+        parts = meta.split()
+        if len(parts) < 3 or parts[1] != b"blob":
+            continue
+        rows.append((parts[2], path.decode("utf-8", "replace")))
+    if not rows:
+        return None, "该 revision 无文件"
+    batch = b"".join(sha + b"\n" for sha, _ in rows)
+    try:
+        cf = subprocess.run(["git", "-C", pub, "cat-file", "--batch"],
+                            input=batch, capture_output=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "cat-file 不可用：%s" % e
+    if cf.returncode != 0:
+        return None, "cat-file --batch 失败"
+    buf, pos, items = cf.stdout, 0, []
+    for sha, path in rows:
+        nl = buf.find(b"\n", pos)
+        if nl < 0:
+            return None, "cat-file 输出截断"
+        header = buf[pos:nl].decode("ascii", "replace").split()
+        pos = nl + 1
+        if len(header) < 3 or header[1] != "blob":
+            return None, "cat-file 记录异常"
+        size = int(header[2])
+        content = buf[pos:pos + size]
+        pos += size + 1
+        if path == _OSS_MANIFEST_REL:
+            continue
+        items.append((path, hashlib.sha256(content).hexdigest()))
+    items.sort()
+    h = hashlib.sha256()
+    for path, dig in items:
+        h.update(("%s\x00%s\n" % (path, dig)).encode("utf-8"))
+    return h.hexdigest(), ""
+
+
+def release_triangulation_check(version=""):
+    """发布三面对账（F4，2026-12-30，ECC-0B2BF0AC8468）：私仓 tag / 公开 tag / Zenodo 归档。
+
+    判据（不得写成两棵 git 树直接相等 —— 导出有匿名化与排除面，内容本就不同）：
+      1) 私仓 tag 与公开副本 tag 都在；
+      2) 公开 tag 树内导出清单的 source_commit == 私仓 tag 提交（清单自证来源）；
+      3) 公开 tag 全部 blob 重算的 tree_sha256 == 清单 tree_sha256（防改树不改单）；
+      4) Zenodo 面：archive.json 的 zenodo_record / zenodo_zip_sha256 在位，且本地 dist 的
+         zthl-aegis-<ver>.zip 的 sha256 与之相同（归档时写入）。
+    任一面缺失 ⟹ SKIP 并写明缺哪一面（不假绿）。
+    """
+    v = str(version or "").strip()
+    if not v:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "未传 --version ⟹ 不适用"}
+    if not v.startswith("v"):
+        v = "v" + v
+    if not (ROOT / "docs").is_dir():
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "公开导出树内不做三方对账（无私仓 tag 与归档面）"}
+    priv = _priv_tag_commit(v)
+    if not priv:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "私仓无 tag %s ⟹ 无从对账（尚未打 tag）" % v}
+    pub = _public_dir()
+    if not pub:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "无公开工作副本（设 GK_PUBLIC_DIR）⟹ 无从对账公开 tag"}
+    rc, out = _pub_git(pub, "rev-parse", "--verify", "--quiet",
+                       "refs/tags/%s^{commit}" % v)
+    if rc is None:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "公开副本 git 不可用：%s" % out}
+    if rc != 0:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "公开副本无 tag %s ⟹ 尚未发布或未打 tag" % v}
+    rc, man_txt = _pub_git(pub, "show", "%s:%s" % (v, _OSS_MANIFEST_REL))
+    if rc is None:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": "读导出清单失败：%s" % man_txt}
+    if rc != 0 or not man_txt.strip():
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": ("公开 tag %s 缺导出清单（oss-export-manifest.json）⟹ "
+                           "导出面无从核对（该 tag 早于清单机制）" % v)}
+    try:
+        man = json.loads(man_txt)
+    except ValueError as e:
+        return {"id": "release_triangulation", "status": "FAIL",
+                "detail": "导出清单不可解析：%s" % e}
+    if man.get("schema") != "gk-oss-export-manifest/1":
+        return {"id": "release_triangulation", "status": "FAIL",
+                "detail": "导出清单 schema 异常：%r" % man.get("schema")}
+    src = str(man.get("source_commit") or "").strip()
+    if src != priv:
+        return {"id": "release_triangulation", "status": "FAIL",
+                "detail": ("私仓 tag %s（%s）≠ 导出清单 source_commit（%s）⟹ "
+                           "公开 tag 不是该私仓 tag 的导出" % (v, priv[:8], src[:8] or "空"))}
+    want = str(man.get("tree_sha256") or "")
+    got, err = _public_tree_digest(pub, v)
+    if got is None:
+        return {"id": "release_triangulation", "status": "FAIL",
+                "detail": "公开 tag %s 树不可读：%s" % (v, err)}
+    if got != want:
+        return {"id": "release_triangulation", "status": "FAIL",
+                "detail": ("公开 tag %s 树指纹与导出清单不符（清单 %s… / 实测 %s…）⟹ "
+                           "公开 tag 被改写或未按清单发布" % (v, want[:12], got[:12]))}
+    missing = []
+    rec = zsha = ""
+    arch = ROOT / "references" / "archive.json"
+    if not arch.is_file():
+        missing.append("无 archive.json（未启用第三方存档）")
+    else:
+        try:
+            a = json.loads(arch.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return {"id": "release_triangulation", "status": "FAIL",
+                    "detail": "archive.json 解析失败：%s" % e}
+        rec = str(a.get("zenodo_record") or "").strip()
+        zsha = str(a.get("zenodo_zip_sha256") or "").strip()
+        if not rec.isdigit():
+            missing.append("archive.json 缺 zenodo_record")
+        elif not re.fullmatch(r"[0-9a-f]{64}", zsha):
+            missing.append("archive.json 缺 zenodo_zip_sha256（归档时写入）")
+        else:
+            zp = ROOT / "dist" / ("zthl-aegis-%s.zip" % v)
+            if not zp.is_file():
+                missing.append("dist 无 zthl-aegis-%s.zip（打包在预检之后）" % v)
+            else:
+                digest = hashlib.sha256(zp.read_bytes()).hexdigest()
+                if digest != zsha:
+                    return {"id": "release_triangulation", "status": "FAIL",
+                            "detail": ("dist zip sha256（%s…）≠ archive.json 的 "
+                                       "zenodo_zip_sha256（%s…）" % (digest[:12], zsha[:12]))}
+    if missing:
+        return {"id": "release_triangulation", "status": "SKIP",
+                "detail": ("导出面对账已通过（私仓 tag %s=%s → 公开 tag %s 指纹 %s…）；缺面：%s"
+                           % (v, priv[:8], v, want[:12], "；".join(missing)))}
+    return {"id": "release_triangulation", "status": "PASS",
+            "detail": ("三面一致：私仓 tag %s=%s → 公开 tag %s 指纹 %s…；Zenodo record %s + zip %s…"
+                       % (v, priv[:8], v, want[:12], rec, zsha[:12]))}
+
+
+def commit_message_check() -> dict:
+    """commit 注释完整性/正确性（最近 20 个提交，禁用改动窗口外历史误伤）。"""
+    if not _git_out(["rev-parse", "--is-inside-work-tree"]).strip():
+        return {"id": "commit_message", "status": "WARN", "detail": "非 git 树 ⟹ 跳过"}
+    out = _git_out(["log", "-%d" % _COMMIT_WINDOW, "--format=%h%x00%s%x00%b%x01"])
+    bad, n = [], 0
+    for rec in out.split("\x01"):
+        rec = rec.strip("\n")
+        if not rec.strip():
+            continue
+        parts = rec.split("\x00")
+        if len(parts) < 3:
+            continue
+        n += 1
+        h, subj, body = parts[0].strip(), parts[1], parts[2]
+        iss = commit_subject_issues(subj, body)
+        if iss:
+            bad.append("%s: %s" % (h, "，".join(iss)))
+    if bad:
+        return {"id": "commit_message", "status": "FAIL",
+                "detail": "；".join(bad[:4])[:400]}
+    return {"id": "commit_message", "status": "PASS",
+            "detail": "最近 %d 个提交的 message 均合规（前缀/摘要/占位符/长度）" % n}
+
+
+def paper_facts_check() -> dict:
+    """论文可用事实块刷新 + 增量扩展完整性（2026-12-29）。
+
+    ① `references/measurements.json` 必须与 `bench-baseline.json` 同步、且覆盖基线的**全部套件**
+       （`--expect-suites` = 基线 benchmarks 键集）—— 防「新增套件/场景未进事实块」；
+    ② 论文框架事实（私有面 `gk_paper_facts`）随 `GK_PAPERS_DIR` / `_papers.local` 可达时跑
+       框架漂移检查；不可达（公开树 / 无论文仓）⟹ 显式 SKIP，不假绿。
+    """
+    baseline_p = ROOT / "references" / "bench-baseline.json"
+    suites = []
+    try:
+        b = json.loads(baseline_p.read_text(encoding="utf-8"))
+        suites = sorted((b.get("benchmarks") or {}).keys())
+    except (OSError, ValueError):
+        return {"id": "paper_facts", "status": "FAIL", "detail": "读不到 bench-baseline.json"}
+    r = _run_json([str(ROOT / "scripts" / "gk_measure_collect.py"), "--check",
+                   "--max-age-days", "90", "--expect-suites", ",".join(suites)])
+    issues = []
+    if not r.get("ok"):
+        issues.append("measurements 未刷新/不完整：%s" % json.dumps(
+            {k: r.get(k) for k in ("stale", "no_ts", "drift", "suites", "error") if r.get(k)},
+            ensure_ascii=False)[:220])
+    # ② 论文框架事实漂移（可达才跑；显式记录原因）
+    papers_dir = (os.environ.get("GK_PAPERS_DIR") or "").strip()
+    if not papers_dir:
+        repo = (os.environ.get("GK_PAPERS_REPO") or "").strip()
+        if repo:
+            cand = os.path.join(str(Path.home()), "Downloads", repo, "papers")
+            if os.path.isdir(cand):
+                papers_dir = cand
+    if not papers_dir:
+        local = ROOT / "scripts" / "_papers.local"
+        if local.is_file():
+            papers_dir = local.read_text(encoding="utf-8").strip()
+    note = ""
+    if papers_dir and os.path.isdir(papers_dir):
+        try:
+            sys.path.insert(0, _SCRIPTS)
+            import gk_paper_facts
+            pf = gk_paper_facts.check_papers_framework_drift(papers_dir)
+            st = str(pf.get("status") or "")
+            if st == "FAIL":
+                issues.append("论文框架事实漂移：%s" % (pf.get("detail") or pf))
+            elif st == "WARN":
+                note = "；论文框架检查 WARN：%s" % (pf.get("detail") or "")[:120]
+            else:
+                note = "；论文框架检查 PASS"
+        except Exception as e:  # noqa: BLE001
+            issues.append("论文框架检查异常：%s: %s" % (type(e).__name__, e))
+    else:
+        note = "；论文仓不可达（设 GK_PAPERS_DIR / scripts/_papers.local 启用框架漂移检查）⟹ 该项 SKIP"
+    if issues:
+        return {"id": "paper_facts", "status": "FAIL", "detail": "；".join(issues)[:400]}
+    return {"id": "paper_facts", "status": "PASS",
+            "detail": "measurements 与基线一致（套件 %d）；%s" % (len(suites), note.lstrip("；"))}
+
+
 def run_all(version: str = "") -> dict:
     try:
         wf = WORKFLOW.read_text(encoding="utf-8")
@@ -593,7 +1315,11 @@ def run_all(version: str = "") -> dict:
               package_integrity_check(), ci_security_lint_check(),
               release_assets(wf), workflow_paths(), repo_index_check(),
               vendor_artifact(), release_notes_check(version),
-              bench_baseline_check(), bench_regression(), mechanism_docs_check(version)]
+              bench_baseline_check(), bench_regression(), mechanism_docs_check(version),
+              comment_integrity_check(), public_history_check(),
+              public_head_match_check(), public_tag_registry_check(),
+              zenodo_contract_check(), release_triangulation_check(version),
+              commit_message_check(), paper_facts_check()]
     # 2026-11-08：允许 SKIP（性能门在导出树/显式关闭时跳过）。FAIL 仍判红（fail-closed 不变）。
     # 2026-11-16：WARN 也放行 —— WARN 的语义就是「已确认可接受/环境能力不足」，若判红
     #   则依赖缺失（如 CI 无 PyYAML）会让整条预检恒红，WARN 与 PASS 的区分失去意义。

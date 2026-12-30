@@ -24,6 +24,8 @@ import json
 import os
 import sys
 
+import gk_ed25519_guard as _EG
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: F401（保持与旧块同依赖面）
@@ -50,7 +52,7 @@ def cmd_audit_sign(args) -> int:
         data = f.read()
     h = hashlib.sha256(data).hexdigest()
     sig = base64.b64encode(priv.sign(data)).decode()
-    print(_compact(hash=h, signature=sig))
+    print(_compact(hash=h, signature=sig, alg="ed25519"))
     return 0
 
 
@@ -60,7 +62,7 @@ def cmd_sign_raw(args) -> int:
         data = f.read()
     h = hashlib.sha256(data).hexdigest()
     sig = base64.b64encode(priv.sign(data)).decode()
-    print(_compact(sig=sig, hash=h))
+    print(_compact(sig=sig, hash=h, alg="ed25519"))
     return 0
 
 
@@ -76,8 +78,12 @@ def cmd_verify_raw(args) -> int:
         return 0
     try:
         pub = _load_public(args.pubkey)
-        pub.verify(base64.b64decode(args.sig), data)
+        _sig_bin = base64.b64decode(args.sig)
+        _EG.assert_safe(pub, _sig_bin)          # P5：小阶点/非规范 S ⟹ 先拒
+        pub.verify(_sig_bin, data)
         print(_compact(ok=True))
+    except _EG.UnsafeKey as e:
+        print(_compact(ok=False, error="unsafe key/sig: " + str(e)))
     except InvalidSignature:
         print(_compact(ok=False, error="invalid signature"))
     except Exception as e:  # noqa: BLE001 — 边界：与旧 `except Exception as e` 同文案
@@ -116,6 +122,7 @@ def cmd_verify_resolution(args) -> int:
             continue
         try:
             pub = _load_public(pp)
+            _EG.assert_safe(pub, sig_bin)       # P5：小阶点/非规范 S ⟹ 换下一把
             for data in candidates:
                 try:
                     pub.verify(sig_bin, data)

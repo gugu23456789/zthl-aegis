@@ -42,7 +42,6 @@ v0.9.4 的发布物包含上述 Windows 解析缺陷，因此补丁版重打发�
 从零建 `.venv`、装依赖，先断言 `command -v python` 指向 venv，再跑：
 
 - `bash scripts/ci_smoke.sh`（语法 / 编译 / 17 个快速测试）
-- 5 个可移植测试文件（pack / py_resolve / opcap alias / package integrity / hook manage）
 
 目的：不再依赖 runner 自带 site-packages，依赖缺失会在建 venv 这一步显式暴露。
 
@@ -73,3 +72,5 @@ release-manifest.json
 
 - `full regression (self-hosted WSL)` 仍是手动触发的自托管作业，不在公开 runner 常规门内。
 - `$WinREAgent` 等系统级残留不在本仓职责内。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

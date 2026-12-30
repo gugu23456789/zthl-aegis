@@ -13,6 +13,7 @@ Contract (compatible with bash heredoc, same as docs/analysis/2026-08-10-audit-4
 
   ⚠ 2026-11-12：`matches` **不含** `skipped`（有意跳过不得冒充绿）；`failures = total - matches - skipped`。
   ⚠ C7：`GK-FACTS` / `GK-FINDING-FACTS` 事实块须与活代码一致（直连 `gk_docgen_facts.check`）。
+  ⚠ C9（2026-12-23）：`GK-MECH` 机制正本块须与活代码一致（直连 `gk_mechanism_docs.check`）。
 
 Checks:
   C1: cli-protocol.md — declared command count vs actual table rows
@@ -250,6 +251,25 @@ def check_docs(skill_dir: str = str(DEFAULT_SKILL), release: bool = False) -> di
     except Exception as e:  # noqa: BLE001 — 边界：生成器不可用 ⟹ **判 FAIL**（不得静默放过）
         checks.append({"doc": "references/*.md（事实块）",
                        "check": "GK-FACTS / GK-FINDING-FACTS 与活代码一致",
+                       "error": str(e), "match": False})
+
+    # C9（2026-12-23）：**机制正本块必须进审计面**（与 C8 事实块同源思路）。
+    #   原状 GK-MECH 只在合并闸同步 / 发版预检第 16 项校验，`audit --docs` 从不看它 ⟹
+    #   机制入口/函数数漂移时 audit 仍报绿（假绿）。直连 `gk_mechanism_docs.check()` 单源。
+    try:
+        if str(sd / "scripts") not in sys.path:
+            sys.path.insert(0, str(sd / "scripts"))
+        import gk_mechanism_docs as _md
+        _mc = _md.check(str(sd))
+        checks.append({"doc": "references/*.md（机制正本）",
+                       "check": "GK-MECH 与活代码一致",
+                       "status": "PASS" if _mc.get("ok") else "FAIL",
+                       "match": bool(_mc.get("ok")),
+                       "detail": ("；".join(_mc.get("issues") or [])[:300]
+                                  if not _mc.get("ok") else "机制正本未漂移")})
+    except Exception as e:  # noqa: BLE001 — 生成器不可用 ⟹ **判 FAIL**（不得静默放过）
+        checks.append({"doc": "references/*.md（机制正本）",
+                       "check": "GK-MECH 与活代码一致",
                        "error": str(e), "match": False})
 
     return {"docs_checks": checks, "summary": _summarize(checks)}

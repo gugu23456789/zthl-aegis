@@ -23,6 +23,7 @@ Output: JSON with {"ok": true, "issues": N, "checks": [...]}
 import ast
 import hashlib
 import datetime
+import functools
 import json
 import os
 import re
@@ -34,6 +35,101 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
 from urllib.error import URLError
+
+
+# 有界读（2026-11-18，RED-PY-*）：自检面对的 state / 日志 / 脚本都可能被投毒成 GB 级。
+# 原实现整文件 read_text ⟹ 内存随文件线性增长；日志尾读 + 单文件上限把成本封顶。
+_READ_CAP_BYTES = 8 * 1024 * 1024        # 普通单文件读取上限
+_AMP_TAIL_BYTES = 4 * 1024 * 1024        # AMP access.log 尾部（新鲜度）
+_AMP_SCAN_BYTES = 64 * 1024 * 1024       # AMP 从头扫描上限（早期投毒行也要在扫描面内）
+_AMP_LINE_MAX = 1024 * 1024              # 单行上限（超长行只消费不保留）
+_PY_SCAN_MAX_BYTES = 2 * 1024 * 1024     # 单脚本 AST/正则扫描上限
+
+
+def _read_text_capped(path, cap: int = _READ_CAP_BYTES, tail: bool = False):
+    """有界读取：(text, meta)。`tail=True` 读尾部 cap 字节并丢掉被截断的首行。"""
+    p = Path(path)
+    try:
+        size = p.stat().st_size
+    except OSError as e:
+        return "", {"bytes": 0, "size": 0, "truncated": False, "error": str(e)}
+    truncated = False
+    try:
+        with open(p, "rb") as f:
+            if tail and size > cap:
+                f.seek(size - cap)
+                raw = f.read()
+                nl = raw.find(b"\n")
+                raw = raw[nl + 1:] if nl >= 0 else b""
+                truncated = True
+            else:
+                raw = f.read(cap + 1)
+                truncated = len(raw) > cap
+    except OSError as e:
+        return "", {"bytes": 0, "size": size, "truncated": False, "error": str(e)}
+    if truncated and not tail:
+        raw = raw[:cap]
+    return raw.decode("utf-8", "replace"), {
+        "bytes": len(raw), "size": size, "truncated": truncated}
+
+
+def _scan_json_log(path, cap=None, line_max: int = _AMP_LINE_MAX):
+    """从头逐行扫描 JSONL（内存有界）：返回 `(total, bad, last_ts, meta)`。
+
+    - `readline(line_max+1)` 单行有上限；超长行只消费不保留（防单行 OOM）；
+    - 最多读 `cap` 字节（默认 `_AMP_SCAN_BYTES`，`GK_AMP_SCAN_BYTES` 可覆盖）；
+    - **从头扫** ⟹ 早期投毒行也在扫描面内（原实现只读尾部会漏）。
+    """
+    p = Path(path)
+    try:
+        size = p.stat().st_size
+    except OSError as e:
+        return 0, 0, "", {"bytes": 0, "size": 0, "truncated": False, "error": str(e)}
+    try:
+        cap = int(os.environ.get("GK_AMP_SCAN_BYTES") or (cap or _AMP_SCAN_BYTES))
+    except (TypeError, ValueError):
+        cap = cap or _AMP_SCAN_BYTES
+    total = bad = read = 0
+    last_ts = ""
+    truncated = False
+    try:
+        with open(p, "rb") as f:
+            while read < cap:
+                raw = f.readline(line_max + 1)
+                if not raw:
+                    break
+                read += len(raw)
+                if len(raw) > line_max and not raw.endswith(b"\n"):
+                    while True:          # 超长行：消费剩余部分，不驻留内存
+                        chunk = f.readline(line_max + 1)
+                        if not chunk:
+                            break
+                        read += len(chunk)
+                        if chunk.endswith(b"\n"):
+                            break
+                    total += 1
+                    bad += 1
+                    continue
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                total += 1
+                try:
+                    r = json.loads(line)
+                except (ValueError, RecursionError):
+                    bad += 1
+                    continue
+                if not isinstance(r, dict) or not all(
+                        k in r for k in ("schemaVersion", "timestamp", "logType", "logId")):
+                    bad += 1
+                    continue
+                last_ts = str(r.get("timestamp") or last_ts)
+            if read >= cap and f.read(1):
+                truncated = True
+    except OSError as e:
+        return total, bad, last_ts, {"bytes": read, "size": size,
+                                     "truncated": truncated, "error": str(e)}
+    return total, bad, last_ts, {"bytes": read, "size": size, "truncated": truncated}
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +146,10 @@ def check_state_file(state_path: str) -> dict:
     try:
         with open(p, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if "stage" in data:
+        if not isinstance(data, dict):
+            result["status"] = "FAIL"
+            result["detail"] = "top-level JSON type=%s, expected object" % type(data).__name__
+        elif "stage" in data:
             result["status"] = "PASS"
         else:
             result["status"] = "FAIL"
@@ -76,7 +175,15 @@ def check_gate_data(state_path: str) -> dict:
         result["status"] = "FAIL"
         result["detail"] = "parse failed"
         return result
+    if not isinstance(data, dict):
+        result["status"] = "FAIL"
+        result["detail"] = "top-level JSON type=%s, expected object" % type(data).__name__
+        return result
     gd = data.get("gate_data", {})
+    if not isinstance(gd, dict):
+        result["status"] = "FAIL"
+        result["detail"] = "gate_data type=%s, expected object" % type(gd).__name__
+        return result
     rejected = len(gd.get("rejected_edits") or [])
     analysis = gd.get("needs_analysis", False)
     blocks = len(gd.get("block_log") or [])
@@ -101,6 +208,10 @@ def check_checksum(state_path: str) -> dict:
     except (json.JSONDecodeError, OSError):
         result["status"] = "FAIL"
         result["detail"] = "parse_error"
+        return result
+    if not isinstance(data, dict):
+        result["status"] = "FAIL"
+        result["detail"] = "top-level JSON type=%s, expected object" % type(data).__name__
         return result
     stored = data.get("_checksum", "")
     gate_dump = json.dumps(data.get("gate_data", {}), sort_keys=True, ensure_ascii=True)
@@ -531,6 +642,34 @@ def check_paper_review_loader(skill_dir: str) -> dict:
     return result
 
 
+def check_latex_toolchain(skill_dir: str) -> dict:
+    """LaTeX 工具链探测（2026-12-28，用户质询「兜底为何看不见」）。
+
+    只报事实：引擎绝对路径 + **来源**（`path` / `tinytex_fallback`）+ 版本首行。
+    缺失 = WARN（不 FAIL）：论文评审允许显式跳过编译（`GK_SKIP_LATEX_BUILD=1`），
+    但"没有工具链"必须一句话可见——否则调用方（含 agent）只能 ad-hoc `which`，
+    实测因此把已装好的 TinyTeX（`~/.TinyTeX`，不写 PATH）误报成缺失。
+    """
+    result = {"check": "latex_toolchain"}
+    try:
+        sys.path.insert(0, str(Path(skill_dir) / "scripts"))
+        from gk_paper_review import _latex_toolchain_probe, _latex_version
+        eng, src = _latex_toolchain_probe()
+        if not eng:
+            result["status"] = "WARN"
+            result["detail"] = ("未找到 latexmk/pdflatex/tectonic"
+                                "（PATH 与 ~/.TinyTeX/bin/*/ 均未命中）"
+                                " ⟹ 编译预检将显式告警（medium gap）并跳过")
+            return result
+        result["status"] = "PASS"
+        result["detail"] = (f"engine={eng} source={src} "
+                            f"version={_latex_version(eng) or 'unknown'}")
+    except Exception as e:  # noqa: BLE001 — 自检项不应因探测异常中断
+        result["status"] = "WARN"
+        result["detail"] = f"probe failed: {type(e).__name__}: {e}"
+    return result
+
+
 # ── 测试腿的**有界**口径（2026-11-01 提速）────────────────────────────────────
 # 旧口径病象（实测）：无条件跑**全部** `test_*.py`（575+ 文件）+ 180s 超时 ⟹ 必然超时 ⟹
 #   恒 FAIL「pytest 超时」（把「跑不完」当门禁红）；而 pytest 不可用的解释器下整项 SKIP ⟹
@@ -583,7 +722,8 @@ def _git_fingerprint(skill_dir: str) -> str:
                 s = p.stat()
             except OSError:
                 continue
-            h.update(("%s:%d:%d\n" % (p.name, s.st_size, int(s.st_mtime))).encode())
+            h.update(("%s:%d:%d:%d\n" % (p.name, s.st_size,
+                                         s.st_mtime_ns, s.st_ctime_ns)).encode())
         return hashlib.sha256(
             (head.stdout + "\x00" + st.stdout + "\x00" + h.hexdigest()).encode()).hexdigest()[:16]
     except Exception:  # noqa: BLE001 — 边界：拿不到指纹就不缓存（不臆造新鲜度）
@@ -747,11 +887,13 @@ def _scan_fingerprint(skill_dir: str) -> str:
             s = p.stat()
         except OSError:
             continue
-        h.update(("%s:%d:%d\n" % (rel, s.st_size, int(s.st_mtime))).encode())
+        h.update(("%s:%d:%d:%d\n" % (rel, s.st_size,
+                                     s.st_mtime_ns, s.st_ctime_ns)).encode())
         seen += 1
     try:                                   # 顶层 CLI（不在 scripts/ 下，单独计入）
         s = (root / "gatekeeper-cli.sh").stat()
-        h.update(("gatekeeper-cli.sh:%d:%d\n" % (s.st_size, int(s.st_mtime))).encode())
+        h.update(("gatekeeper-cli.sh:%d:%d:%d\n" % (s.st_size,
+                                                   s.st_mtime_ns, s.st_ctime_ns)).encode())
         seen += 1
     except OSError:
         pass
@@ -811,7 +953,12 @@ def check_l9_runtime_safenet(skill_dir: str) -> dict:
         result["detail"] = "gk_bashpy_upgrade.py missing — 运行时安全网不可用"
         return result
     try:
-        text = upg.read_text(encoding="utf-8", errors="replace")
+        text, meta = _read_text_capped(upg)
+        if meta["truncated"]:
+            result["status"] = "FAIL"
+            result["detail"] = ("gk_bashpy_upgrade.py 超过读取上限（%dMB）— 安全网不可判"
+                                 % (_READ_CAP_BYTES // (1024 * 1024)))
+            return result
         # 三要素（对应 L9 定义）: 双对账 sha512 / 备份 manifest / 版本白名单
         has_dual = "sha512" in text and "sha256" in text
         has_backup = "backup-manifest.json" in text or "backup" in text
@@ -1438,6 +1585,7 @@ _RED_META_ADJUDICATED = {
     "subagent_runner.py": "自带 _sf_exists /mnt↔盘符双形态存在性探测 + 保持原形态不 abspath；无跨形态路径比较（L10b 核对安全）",
     "_red_attacks.py": "red_registry 读取面 = checksum/孤儿/别名 校验 + _path_exists_win_compat 双形态存在性；无跨形态路径比较（L10b 核对安全）",
     "gk_project_register.py": "登记输入合规面 + registry 归一走 A2 同源既有实现（L10b 核对安全）",
+    "gk_state_forms.py": "scope 读取仅取 governed_projects[].read_repo 别名字符串集，与状态文件名 token 段比较，无跨形态路径比较（L10b 裁决 2026-12-21 核对安全）",
 }
 
 
@@ -1471,13 +1619,19 @@ def _scan_scope_readers(skill_dir: str) -> list:
         return hits
     norm_tokens = ("_gx_norm_path", "_norm_path", "_win_to_wsl", "_wsl_to_win")
     for f in sorted(os.path.join(scripts_dir, n) for n in os.listdir(scripts_dir) if n.endswith(".py")):
-        try:
-            txt = open(f, encoding="utf-8").read()
-        except OSError:
-            continue
         base = os.path.basename(f)
         # 夹具（test_* 构造/断言非治理生产读面）与扫描器宿主（单源权威，自引用噪声）不列候选
         if base.startswith("test_") or base == "gk_self_check.py":
+            continue
+        try:
+            if os.path.getsize(f) > _PY_SCAN_MAX_BYTES:
+                hits.append({"file": base, "line": 0, "norm_in_file": False,
+                             "adjudicated": False, "weak": True,
+                             "text": "oversize file skipped (>%dMB)"
+                                     % (_PY_SCAN_MAX_BYTES // (1024 * 1024))})
+                continue
+            txt = open(f, encoding="utf-8").read()
+        except OSError:
             continue
         try:
             tree = ast.parse(txt)
@@ -1965,15 +2119,19 @@ def _check_ember_replay(state_path: str, audit_key_dir: str = "") -> dict:
     return result
 
 
-def _run_git_tracked(skill_dir: str, rel: str):
-    """git 判定文件是否已跟踪（存量 vs 新增）。git 不可用 → None（无法区分，按存量保守处理）。"""
+def _git_tracked_set(skill_dir: str, subdirs=("scripts",)):
+    """一次 `git ls-files` 取已跟踪集合（原实现逐文件 `--error-unmatch` ⟹ N 次子进程）。
+
+    git 不可用 → None（无法区分存量/新增，调用方按存量保守处理）。
+    """
     try:
-        import subprocess
-        p = subprocess.run(["git", "-C", skill_dir, "ls-files", "--error-unmatch", "--", rel],
-                           capture_output=True)
-        return p.returncode == 0
-    except Exception:
+        p = subprocess.run(["git", "-C", str(skill_dir), "ls-files", "-z", "--", *subdirs],
+                           capture_output=True, timeout=30)
+    except Exception:  # noqa: BLE001 — 边界：git 不可用按 None
         return None
+    if p.returncode != 0:
+        return None
+    return {x for x in p.stdout.decode("utf-8", "replace").split("\0") if x}
 
 
 def check_python_argv_inject(skill_dir: str) -> dict:
@@ -1994,22 +2152,27 @@ def check_python_argv_inject(skill_dir: str) -> dict:
     files = sorted(glob.glob(os.path.join(skill_dir, "scripts", "gk_*.py"))
                    + glob.glob(os.path.join(skill_dir, "scripts", "test_gk_*.py")))
     old_main = re.compile(r"^\s*def main\(\)\s*(?:->[^:]+)?\s*:", re.M)
-    legacy, violations = [], []
+    tracked = _git_tracked_set(skill_dir)      # 一次子进程（禁逐文件 --error-unmatch）
+    legacy, violations, oversize = [], [], []
     for f in files:
+        rel = os.path.relpath(f, skill_dir)
         try:
+            if os.path.getsize(f) > _PY_SCAN_MAX_BYTES:
+                oversize.append("%s(>%dMB)" % (rel, _PY_SCAN_MAX_BYTES // (1024 * 1024)))
+                continue
             txt = open(f, encoding="utf-8").read()
         except OSError:
             continue
         if "sys.argv" not in txt or not old_main.search(txt):
             continue
-        rel = os.path.relpath(f, skill_dir)
-        tracked = _run_git_tracked(skill_dir, rel)
-        (legacy if tracked is not False else violations).append(rel)
-    if violations:
-        head = "、".join(violations[:5])
+        is_tracked = None if tracked is None else (rel in tracked)
+        (legacy if is_tracked is not False else violations).append(rel)
+    if violations or oversize:
+        head = "、".join((violations + oversize)[:5])
         result.update({"status": "FAIL", "legacy": len(legacy),
+                       "oversize": oversize,
                        "detail": f"新增脚本 {len(violations)} 个用旧式 main() 直读 sys.argv"
-                       f"（应 main(argv=None) 注入）: {head}"})
+                       f"（应 main(argv=None) 注入）；超限文件 {len(oversize)} 个: {head}"})
     elif legacy:
         head = "、".join(legacy[:8])
         result.update({"status": "WARN", "legacy": len(legacy),
@@ -2134,6 +2297,9 @@ _KNOWN_BASH_WRITERS = set(_EXEMPT8) | {
     "cmd_discover", "cmd_advance", "cmd_resolve", "cmd_adjudicate", "cmd_finding",
     "cmd_state_patch", "cmd_ci_diagnose", "cmd_ci_status", "cmd_check_changes",
     "cmd_set_key", "cmd_context", "cmd_self_check", "pre_tool_check",
+    # L10b 裁决 2026-12-21：逐项核对均只经 `_state_write`（flock + 原子写 + checksum 重算），
+    # 无内联 json.dump 直写 state ⟹ 并入登记表（消除写漂移 WARN 候选）。
+    "_bill_edit", "_grant_node_budget", "_log_block", "cmd_monitor",
 }
 
 
@@ -2176,7 +2342,11 @@ def check_bash_write_drift(skill_dir: str) -> dict:
     if not p.exists():
         return {"check": "bash_write_drift", "status": "FAIL",
                 "detail": "gatekeeper-cli.sh 缺失", "missing": ["file"]}
-    text = p.read_text(encoding="utf-8")
+    text, meta = _read_text_capped(p)
+    if meta["truncated"]:
+        return {"check": "bash_write_drift", "status": "FAIL",
+                "detail": "gatekeeper-cli.sh 超过读取上限（%dMB）— 拒绝在截断文本上判 PASS"
+                          % (_READ_CAP_BYTES // (1024 * 1024))}
     fails, warns = [], []
     marks = _EXEMPT_WG_MARK.findall(text)
     if len(marks) != 8:
@@ -2262,11 +2432,15 @@ def check_red_phase_wiring(skill_dir: str) -> dict:
     **监控入口**：`gatekeeper-cli.sh self-check`。
     """
     p = os.path.join(skill_dir, "gatekeeper-cli.sh")
-    try:
-        with open(p, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError as e:
-        return {"check": "red_phase_wiring", "status": "SKIP", "detail": "CLI 不可读: %s" % e}
+    text, meta = _read_text_capped(p)
+    if meta.get("error"):
+        return {"check": "red_phase_wiring", "status": "SKIP",
+                "detail": "CLI 不可读: %s" % meta["error"]}
+    if meta["truncated"]:
+        return {"check": "red_phase_wiring", "status": "FAIL",
+                "detail": "gatekeeper-cli.sh 超过读取上限（%dMB）— 拒绝在截断文本上判 PASS"
+                          % (_READ_CAP_BYTES // (1024 * 1024))}
+    lines = text.splitlines()
     hits, scanned = [], 0
     pat_head = re.compile(r"^\s*RED-[A-Z]+\)\s*audit_extra=")
     for i, ln in enumerate(lines):
@@ -2311,25 +2485,26 @@ def check_amp_observability(skill_dir: str) -> dict:
     if not p.exists():
         return {"check": "amp_observability", "status": "INFO",
                 "detail": f"AMP 尚未落盘（{ampdir}）— 无工具调用或 GK_AMP=0"}
-    total = bad = 0
-    last_ts = ""
-    try:
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as e:
-        return {"check": "amp_observability", "status": "WARN", "detail": f"不可读: {e}"}
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        total += 1
-        try:
-            r = json.loads(line)
-        except ValueError:
-            bad += 1
-            continue
-        if not all(k in r for k in ("schemaVersion", "timestamp", "logType", "logId")):
-            bad += 1
-        last_ts = str(r.get("timestamp") or last_ts)
+    result = {"check": "amp_observability"}
+    total, bad, last_ts, meta = _scan_json_log(p)
+    result.update({"bytes_read": meta["bytes"], "file_size": meta["size"],
+                   "truncated": meta["truncated"]})
+    if meta.get("error"):
+        result.update({"status": "WARN", "detail": "不可读: %s" % meta["error"]})
+        return result
+    if meta["truncated"]:
+        # 头部已扫（投毒行不漏）；新鲜度仍取尾部最后一条有效记录。
+        tail, _ = _read_text_capped(p, cap=_AMP_TAIL_BYTES, tail=True)
+        for line in reversed(tail.splitlines()):
+            try:
+                r = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(r, dict) and r.get("timestamp"):
+                last_ts = str(r["timestamp"])
+                break
+    result["scanned"] = total
+    result["bad"] = bad
     age_h = None
     try:
         from datetime import datetime
@@ -2340,13 +2515,18 @@ def check_amp_observability(skill_dir: str) -> dict:
     except Exception:
         pass
     if bad:
-        return {"check": "amp_observability", "status": "FAIL",
-                "detail": f"{ampdir}/access.log: {bad}/{total} 条记录不合 schema"}
-    if age_h is not None and age_h > 24:
-        return {"check": "amp_observability", "status": "WARN",
-                "detail": f"最近一条 access 记录 {age_h:.1f}h 前（>24h）；AMP 可能被关闭（GK_AMP=0）"}
-    return {"check": "amp_observability", "status": "PASS",
-            "detail": f"{total} 条 access 记录，schema 合规；最近 {('%.1fh 前' % age_h) if age_h is not None else '时间未知'}"}
+        result.update({"status": "FAIL",
+                       "detail": f"{ampdir}/access.log: {bad}/{total} 条记录不合 schema"
+                                 + ("（仅扫描尾部 %d 字节）" % meta["bytes"] if meta["truncated"] else "")})
+    elif age_h is not None and age_h > 24:
+        result.update({"status": "WARN",
+                       "detail": f"最近一条 access 记录 {age_h:.1f}h 前（>24h）；AMP 可能被关闭（GK_AMP=0）"})
+    else:
+        result.update({"status": "PASS",
+                       "detail": f"{total} 条 access 记录，schema 合规；最近 "
+                                 f"{('%.1fh 前' % age_h) if age_h is not None else '时间未知'}"
+                                 + ("（仅扫描尾部 %d 字节）" % meta["bytes"] if meta["truncated"] else "")})
+    return result
 
 
 # ─── 2026-10-31（owner 令「补全 3 项自检」）：hook 注册态 / gitnexus 版本·耗时 / 模型配置 ───
@@ -2377,8 +2557,17 @@ def check_hook_registration(skill_dir: str) -> dict:
         result["detail"] = "gk_hook_manage.py 不存在"
         return result
     try:
+        # WSL root 下 Path.home()=/root ⟹ gk_hook_manage 默认找 /root/.trae/hooks.json 报 absent；
+        # 用与 hook_liveness 同一套候选（含 /mnt/c/Users/*/.trae/hooks.json），避免误判未注册。
+        env = dict(os.environ)
+        if not env.get("GK_HOOKS_JSON"):
+            for cand in _hook_json_candidates():
+                if Path(cand).is_file():
+                    env["GK_HOOKS_JSON"] = str(cand)
+                    break
         r = subprocess.run([sys.executable, str(tool), "status", "--json"],
-                           capture_output=True, text=True, timeout=20, cwd=skill_dir)
+                           capture_output=True, text=True, timeout=20, cwd=skill_dir,
+                           env=env)
     except (subprocess.TimeoutExpired, OSError) as e:
         result["status"] = "SKIP"
         result["detail"] = "status 不可执行: %s" % type(e).__name__
@@ -2478,19 +2667,18 @@ def _host_boot_ts() -> float:
 def _last_pretool_invoke(log_file: Path):
     """日志里最后一条 `INVOKE event=PreToolUse` 的 epoch 秒；无 ⟹ None。"""
     last = None
-    try:
-        with open(log_file, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                m = _HOOK_INVOKE_RE.match(line)
-                if not m:
-                    continue
-                try:
-                    last = datetime.datetime.strptime(
-                        m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
-                except ValueError:
-                    continue
-    except OSError:
+    text, meta = _read_text_capped(log_file, cap=_AMP_TAIL_BYTES, tail=True)
+    if meta.get("error"):
         return None
+    for line in text.splitlines():
+        m = _HOOK_INVOKE_RE.match(line)
+        if not m:
+            continue
+        try:
+            last = datetime.datetime.strptime(
+                m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+        except ValueError:
+            continue
     return last
 
 
@@ -2946,6 +3134,210 @@ def check_cron_health(now_ts=None, grace_s: int = 3600, stale_s: int = 7200,
     return result
 
 
+# ── P2 跨平台根自检（2026-11-18）────────────────────────────────────────────
+_XPLAT_RUNTIME_FILES = ("gk_host_paths.py", "gk_state_route.py", "gk_route_center.py",
+                        "gk_public_bridge.py", "gk_cron_night_batch.py",
+                        "gk_finding_embed.py")
+_XPLAT_USER_LITERAL = re.compile(r'["\']/mnt/[a-zA-Z]/Users/[A-Za-z0-9_.-]+')
+
+
+def check_xplat_roots(skill_dir: str) -> dict:
+    """跨平台根去硬编码（P2 #1–#5）：运行面不得出现 `/mnt/<d>/Users/<name>` 字面量。
+
+    判据：① 六个运行面模块（非注释行）无用户名硬编码；② `gk_host_paths` 保留两个 env 出口
+    （`GK_DEV_WORKTREE_ROOTS` / `GK_HOST_CONFIG_ROOTS`）且派生根非空。
+    状态：硬编码 ⟹ FAIL；env 出口缺失/根为空 ⟹ WARN；否则 PASS。
+    """
+    result = {"check": "xplat_roots"}
+    hits = []
+    scripts = Path(skill_dir) / "scripts"
+    for name in _XPLAT_RUNTIME_FILES:
+        p = scripts / name
+        try:
+            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for i, ln in enumerate(lines, 1):
+            if ln.strip().startswith("#"):
+                continue
+            if _XPLAT_USER_LITERAL.search(ln):
+                hits.append("%s:%d" % (name, i))
+    env_ok = roots_ok = False
+    try:
+        import importlib
+        sys.path.insert(0, str(scripts))
+        _H = importlib.reload(importlib.import_module("gk_host_paths"))
+        src = (scripts / "gk_host_paths.py").read_text(encoding="utf-8")
+        env_ok = ("GK_DEV_WORKTREE_ROOTS" in src and "GK_HOST_CONFIG_ROOTS" in src)
+        roots_ok = bool(_H.dev_worktree_roots()) and bool(_H.HOST_CONFIG_ROOTS)
+    except Exception:  # noqa: BLE001 — 自检边界：不可判定 ⟹ WARN，不裸抛
+        env_ok = roots_ok = False
+    if hits:
+        result.update({"status": "FAIL", "detail": "用户路径硬编码：%s" % ", ".join(hits[:6])})
+    elif not (env_ok and roots_ok):
+        result.update({"status": "WARN",
+                       "detail": "根派生/env 出口缺失（env_ok=%s roots_ok=%s）" % (env_ok, roots_ok)})
+    else:
+        result.update({"status": "PASS", "detail": "无用户硬编码；根由 user_home/env 派生"})
+    return result
+
+
+def check_keys_link(skill_dir: str) -> dict:
+    """worktree `.keys` 单源链接（P2，2026-11-18）：复制体 ⟹ FAIL；Windows 不可读 ⟹ WARN。
+
+    病象：R19 用 `ln -s` 建继承链，Windows 原生读不了 ⟹ 原生 pytest `WinError 1920`，
+    原生验收被迫退回只读主树。判据（仅在 worktree 生效，`.git` 是文件）：
+      ① `.keys` 是真实目录 ⟹ FAIL（密钥复制体，破坏单源）；
+      ② 链接在 Windows 侧不可读 ⟹ WARN（附 `gk_keys_link.py ensure --force` 修复命令）；
+      ③ 其余 PASS（主树 / 未继承 / 已就绪）。
+    """
+    result = {"check": "keys_link"}
+    root = Path(skill_dir)
+    if not (root / ".git").is_file():
+        result.update({"status": "PASS", "detail": "非 worktree ⟹ 跳过（主树 .keys 是单源本体）"})
+        return result
+    link = root / ".keys"
+    if not os.path.lexists(str(link)):
+        result.update({"status": "PASS", "detail": "无 .keys（未继承）"})
+        return result
+    try:
+        sys.path.insert(0, str(root / "scripts"))
+        import gk_keys_link as _K
+    except Exception as ex:  # noqa: BLE001 — 自检边界：导入失败降级 WARN，不裸抛
+        result.update({"status": "WARN", "detail": "无法导入 gk_keys_link：%s" % ex})
+        return result
+    target = ""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=20)
+        gcd = (out.stdout or "").strip()
+    except Exception:  # noqa: BLE001 — git 不可用 ⟹ 目标未知（只做可读性判定）
+        gcd = ""
+    if gcd:
+        if not os.path.isabs(gcd):
+            gcd = os.path.join(str(root), gcd)
+        target = os.path.join(os.path.dirname(os.path.abspath(gcd)), ".keys")
+    res = _K.check(str(link), target or None)
+    state = res.get("state")
+    if state == "REAL_DIR":
+        result.update({"status": "FAIL",
+                       "detail": "worktree .keys 是真实目录 ⟹ 密钥复制体（破坏单源）"})
+    elif state == "RELINK_REQUIRED":
+        result.update({"status": "WARN",
+                       "detail": "Windows 侧不可读（%s）⟹ 修复: python3 scripts/gk_keys_link.py "
+                                 "ensure --link %s --target %s --force"
+                                 % (res.get("detail", ""), link, target)})
+    elif state in ("OK", "MISSING"):
+        result.update({"status": "PASS", "detail": "单源链接就绪（state=%s）" % state})
+    else:
+        result.update({"status": "WARN", "detail": "state=%s %s" % (state, res.get("detail", ""))})
+    return result
+
+
+def check_pool_orphans(skill_dir: str) -> dict:
+    """热池孤儿槽（2026-12-03）：租约 `free` 但工作树有未提交改动 ⟹ WARN。
+
+    病象：会话可绕过 `--pool-acquire` 直接落槽目录干活，租约仍是 free ⟹ 池计数失真、
+    下一任 acquire 会把它当干净槽清理（acquire 侧已补「先归档再清」，但 orphan 仍说明
+    派发侧没走租约，属 P0-b 路由链）。
+    """
+    result = {"check": "pool_orphans"}
+    p = Path(os.path.abspath(skill_dir))
+    if p.parent.parent.name != "_pool" or not p.name.startswith("slot-"):
+        result.update({"status": "PASS", "detail": "非池槽 ⟹ 跳过（池根不由路径外推）"})
+        return result
+    pool = p.parent
+    root = pool.parents[1]
+    try:
+        sys.path.insert(0, str(p / "scripts"))
+        import gk_worktree_pool as _P
+    except Exception as ex:  # noqa: BLE001 — 自检边界：导入失败降级 WARN，不裸抛
+        result.update({"status": "WARN", "detail": "无法导入 gk_worktree_pool：%s" % ex})
+        return result
+    main = str(pool)
+    try:
+        out = subprocess.run(["git", "-C", str(p), "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=20)
+        gcd = (out.stdout or "").strip()
+        if gcd:
+            if not os.path.isabs(gcd):
+                gcd = os.path.join(str(p), gcd)
+            main = os.path.dirname(os.path.abspath(gcd))
+    except Exception:  # noqa: BLE001 — git 不可用 ⟹ 用池目录名兜底
+        pass
+    try:
+        st = _P.status(main, str(root))
+    except Exception as ex:  # noqa: BLE001 — 池状态不可读 ⟹ WARN
+        result.update({"status": "WARN", "detail": "池状态不可读：%s" % ex})
+        return result
+    orphans = st.get("orphan") or []
+    if orphans:
+        result.update({"status": "WARN",
+                       "detail": "孤儿槽 %s：租约 free 但有未提交改动（派发侧未走 --pool-acquire）"
+                                 % orphans})
+    else:
+        result.update({"status": "PASS",
+                       "detail": "池槽租约与工作树一致（size=%d）" % st.get("size", 0)})
+    return result
+
+
+def check_release_cadence(skill_dir: str) -> dict:
+    """发版节奏（2026-11-17）：领先公开包提交数到阈值 ⟹ WARN（提醒发版，不记 issue）。
+
+    判据与主题的单一事实源 = `scripts/gk_release_cadence.py`（本函数只做包装，
+    不重算阈值/计数）。
+    """
+    try:
+        import gk_release_cadence as RC
+        rep = RC.evaluate(skill_dir)
+    except Exception as e:  # noqa: BLE001 — 判据不可用属环境面，降级 SKIP
+        return {"check": "release_cadence", "status": "SKIP", "detail": "判据不可用：%s" % e}
+    lvl = rep.get("level") or "UNKNOWN"
+    if lvl in ("DUE", "OVERDUE"):
+        return {"check": "release_cadence", "status": "WARN",
+                "detail": "%s：领先 %s 之后 %d 个提交（阈值 %d/%d）；主题：%s"
+                          % (lvl, rep.get("base_version") or "?", rep.get("ahead"),
+                             rep.get("threshold_warn"), rep.get("threshold_overdue"),
+                             rep.get("theme"))}
+    return {"check": "release_cadence", "status": "PASS",
+            "detail": "领先 %d 个提交（%s）" % (rep.get("ahead", 0), lvl)}
+
+
+# ── 单项隔离（2026-11-18，RED-PY-*）──────────────────────────────────────────
+# 病象：run_all 顺序直调 43 项，任一 check 抛未捕获异常 ⟹ 整轮不产出 JSON
+#   （实测：state 写成 `[]` / `null` / `"x"`，或 AMP access.log 一行 `[]`，整轮消失）。
+# 修法：模块层把 check_* / _check_* / red_meta_scan 包成「抛异常 ⟹ 本项 FAIL」。
+_ISOLATED_EXTRA = ("_check_finding_journal", "_check_ember_replay",
+                   "_check_pr_score_anchor", "red_meta_scan")
+
+
+def _isolated_check(fn):
+    """单项 fail-loud：任何 Exception ⟹ {"status":"FAIL"}，不带崩 run_all。"""
+    @functools.wraps(fn)
+    def _wrapped(*args, **kwargs):
+        try:
+            r = fn(*args, **kwargs)
+            if not isinstance(r, dict):
+                return {"check": getattr(fn, "__name__", "unknown"), "status": "FAIL",
+                        "detail": "check returned %s, expected dict" % type(r).__name__}
+            return r
+        except Exception as e:  # noqa: BLE001 — 边界：单项崩溃降级为本项 FAIL
+            return {"check": getattr(fn, "__name__", "unknown"), "status": "FAIL",
+                    "detail": "check crashed: %s: %s" % (type(e).__name__, str(e)[:160])}
+    return _wrapped
+
+
+def _install_check_isolation():
+    for _name, _fn in list(globals().items()):
+        if not callable(_fn) or getattr(_fn, "__module__", "") != __name__:
+            continue
+        if _name.startswith("check_") or _name in _ISOLATED_EXTRA:
+            globals()[_name] = _isolated_check(_fn)
+
+
+_install_check_isolation()
+
+
 def run_all(state_path: str, skill_dir: str,
             key_meta: str = "", key_integrity: str = "", audit_key_dir: str = "") -> dict:
     """Run all self-checks and return aggregated result."""
@@ -3029,6 +3421,12 @@ def run_all(state_path: str, skill_dir: str,
 
     # 12b. paper-review 加载安全网 (2026-08-29, bashpy 协议统一应用)
     r = check_paper_review_loader(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
+    # 12c. LaTeX 工具链 (2026-12-28) — 引擎/来源/版本一句话可见（含 TinyTeX 兜底）
+    r = check_latex_toolchain(skill_dir)
     if r["status"] == "FAIL":
         issues += 1
     checks.append(r)
@@ -3232,6 +3630,35 @@ def run_all(state_path: str, skill_dir: str,
         issues += 1
     checks.append(r)
 
+    # 43. 发版节奏（2026-11-17）— 领先公开包 ≥100 个提交 ⟹ WARN（提醒发版），不计 issues。
+    r = check_release_cadence(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
+    # 44. 跨平台根（2026-11-18）— 运行面用户路径硬编码 ⟹ FAIL（P2 回归闸）。
+    r = check_xplat_roots(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
+    # 45. `.keys` 单源链接（2026-11-18）— worktree 复制体 ⟹ FAIL；Windows 不可读 ⟹ WARN。
+    r = check_keys_link(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
+    # 46. 热池孤儿槽（2026-12-03）— 租约 free 但工作树脏 ⟹ WARN（派发未走租约）。
+    r = check_pool_orphans(skill_dir)
+    checks.append(r)
+
+    # 47. SDK 调用审计 sidecar（2026-12-27，P7 / S2c）— 缺日志 = 尚无 SDK 调用（PASS，非失败）；
+    #     坏行 ⟹ FAIL；主/归档超限或归档超龄 ⟹ WARN（待 `audit --state` 维护）。
+    r = check_sdk_log(state_path)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
     return {"ok": True, "issues": issues, "checks": checks}
 
 
@@ -3280,6 +3707,11 @@ def check_dependencies() -> dict:
             p = shutil.which(n)
             if p:
                 return p
+            # pipx 落 ~/.local/bin（非登录 shell 的 PATH 未必含它）；与 read_doc_gk 同源兜底，
+            # 否则已装 markitdown 仍被误报缺失（2026-12-21）。
+            lp = os.path.expanduser(os.path.join("~", ".local", "bin", n))
+            if os.path.isfile(lp) and os.access(lp, os.X_OK):
+                return lp
         return ""
 
     def _rg():
@@ -3353,6 +3785,31 @@ def check_dependencies() -> dict:
                          "缺 optional 项只降级对应能力）"
                          % (len(missing), ", ".join(r["tool"] for r in missing)))
     return res
+
+
+def check_sdk_log(state_path: str) -> dict:
+    """SDK 调用审计 sidecar（P7 / S2c，2026-12-27）：存在性 / 可解析 / 最老条龄 / 归档大小。
+
+    判据单源 = `gk_sdk_log.audit_status`（禁第二实现）。缺日志 = 尚无 SDK 调用 ⟹ PASS；
+    坏行 ⟹ FAIL；主/归档超限、归档最老条超龄 ⟹ WARN。
+    """
+    result = {"check": "sdk_log"}
+    try:
+        import gk_sdk_log as _L
+    except Exception as e:  # noqa: BLE001 — 裁剪包无该模块 ⟹ 显式 SKIP
+        result.update({"status": "SKIP", "detail": "gk_sdk_log 不可用：%s" % e})
+        return result
+    try:
+        out = _L.audit_status(state_path)
+    except Exception as e:  # noqa: BLE001
+        result.update({"status": "FAIL", "detail": "sdk-log 体检异常：%s" % e})
+        return result
+    result.update({"status": out.get("status") or "PASS",
+                   "detail": out.get("detail") or "",
+                   "entries": out.get("entries", 0),
+                   "archive_entries": out.get("archive_entries", 0),
+                   "oldest_age_days": out.get("oldest_age_days")})
+    return result
 
 
 def main(argv=None):

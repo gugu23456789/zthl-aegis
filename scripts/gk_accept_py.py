@@ -4,7 +4,8 @@
 优先级（确定性，无探测副作用）：
   1. 环境变量 `ACCEPT_PY`（显式 = 最高优先，CI / 本机覆盖都走这里）；
   2. `scripts/_accept_py.local`（**本机私有**，随仓 gitignore；一行解释器路径）——
-     维护者机器用它绑定隔离 venv，公开 clone 不会有此文件；
+     维护者机器用它绑定隔离 venv，公开 clone 不会有此文件；linked worktree 本树
+     无此文件时回落**主树**同名文件（同一台机器的同一份私有配置）；
   3. 回落 `python3`（公开面缺省 = 系统解释器，`python3 -m pytest` 可跑即可）。
 
 为什么单独成模块：`scripts/_accept_cli.sh`（bash）、`scripts/_redfirst_cli.sh`（bash）、
@@ -24,26 +25,50 @@ def _plat_of_this_process() -> str:
     return "win" if os.name == "nt" else "wsl"
 
 
+def _pin_files() -> list:
+    """pin 文件搜索面：本树 `scripts/_accept_py.local` →（worktree 时）主树同名文件。
+
+    2026-12-24：linked worktree 是独立工作树，gitignored 的 `_accept_py.local` 不随
+    worktree 派生 ⟹ 本树无 pin 时会一路掉到系统 `python3`（WSL 上无 pytest ⟹ accept
+    零用例 ENV_ERROR）。主树 pin 是同一台机器的同一份私有配置，按序回落不引入新信任源。
+    """
+    out = [LOCAL_FILE]
+    try:
+        seen = {os.path.normcase(os.path.abspath(LOCAL_FILE))}
+    except OSError:
+        seen = set()
+    for root in _repo_roots():
+        p = os.path.join(root, "scripts", "_accept_py.local")
+        k = os.path.normcase(os.path.abspath(p))
+        if k not in seen:
+            seen.add(k)
+            out.append(p)
+    return out
+
+
 def _pin_candidates() -> list:
     """本机 pin：按平台标记取行（`win:` / `wsl:` / 裸路径通吃）。"""
     plat = _plat_of_this_process()
     out = []
-    try:
-        with open(LOCAL_FILE, encoding="utf-8") as f:
-            for raw in f:
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                m = re.match(r"^(win|msys|wsl|linux)\s*:\s*(.+)$", line)
-                if m:
-                    tag = "win" if m.group(1) in ("win", "msys") else "wsl"
-                    if tag == plat:
-                        out.append(m.group(2).strip())
-                else:
-                    out.append(line)          # 旧格式：裸路径 = 通吃
-    except OSError:
-        pass
+    for pin in _pin_files():
+        try:
+            with open(pin, encoding="utf-8") as fh:
+                raw_lines = fh.readlines()
+        except OSError:
+            continue
+        for raw in raw_lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            m = re.match(r"^(win|msys|wsl|linux)\s*:\s*(.+)$", line)
+            if m:
+                tag = "win" if m.group(1) in ("win", "msys") else "wsl"
+                if tag == plat:
+                    out.append(m.group(2).strip())
+            else:
+                out.append(line)          # 旧格式：裸路径 = 通吃
     return out
+
 
 
 def _repo_roots() -> list:

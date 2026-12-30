@@ -92,8 +92,11 @@ def test_arm_b2_cli_forwards_branches_in_multi_flag_form():
     cli = _read("gatekeeper-cli.sh")
     assert cli.count('--branches) reclaim_branches="1"') >= 2, \
         "apply-worktree 解析只接了一处 --branches（多 flag 形态仍会 unknown arg）"
-    assert "[--path <dir>]... [--branches] [--all-branches] [--apply] [--all]" in cli, \
-        "usage 未登记 --branches/--all-branches（且 --path 未标注可重复）"
+    # 2026-12-23：usage 已收敛为互斥形态 `[--apply|--dry-run]`（两者语义相反，并存即
+    #   CONFLICTING_FLAGS 拒绝）⟹ 原断言钉死旧字面量 `[--apply] [--all]` 在 master 上恒红。
+    #   断言意图不变：`--branches`/`--all-branches` 必须登记 + `--path` 标注可重复。
+    assert "[--path <dir>]... [--branches] [--all-branches] [--apply|--dry-run] [--all]" in cli, \
+        "usage 未登记 --branches/--all-branches（且 --path 未标注可重复 / --apply|--dry-run 互斥形态）"
 
 
 def test_arm_b2_merged_clean_branch_is_deleted(repo_clean_wt):

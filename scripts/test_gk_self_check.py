@@ -1625,3 +1625,23 @@ class TestCliHookExecutableProbe:
         out = gk_self_check.run_all(tmp_state, str(Path(__file__).parent.parent))
         assert "cli_hook_executable" in {c["check"] for c in out["checks"]}
 
+
+class TestDependenciesLocalBin:
+    """2026-12-21：pipx 落 ~/.local/bin 的工具（markitdown）在 PATH 不含时不得误报缺失。"""
+
+    def test_markitdown_in_home_local_bin_is_present(self, tmp_path, monkeypatch):
+        import shutil as _sh
+        import gk_self_check as S
+        fake_home = tmp_path / "home"
+        md = fake_home / ".local" / "bin" / "markitdown"
+        md.parent.mkdir(parents=True)
+        md.write_text("#!/bin/sh\n", encoding="utf-8")
+        md.chmod(0o755)
+        monkeypatch.setenv("HOME", str(fake_home))
+        real_which = _sh.which
+        monkeypatch.setattr(_sh, "which",
+                            lambda n, *a, **k: None if n == "markitdown" else real_which(n, *a, **k))
+        r = S.check_dependencies()
+        row = [x for x in r["tools"] if x["tool"] == "markitdown"][0]
+        assert row["state"] == "present" and str(md) in row["path"], row
+

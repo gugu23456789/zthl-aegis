@@ -188,13 +188,63 @@ def test_expired_claim_is_reclaimable(tmp_path):
 
 
 def test_pool_slot_lease_sid_is_accepted(tmp_path):
-    """池槽：租约 sid 与槽名同为合法身份（槽被租给哪个会话，哪个会话就能写）。"""
+    """池槽：租约 sid 合法；**槽名标签不再构成身份**（P0 收尾，2026-11-17）。"""
     import json
 
     wt = _linked(tmp_path, "wts/repo/_pool/repo/slot-1")
     (wt.parent / "slot-1.lease.json").write_text(
         json.dumps({"slot": 1, "sid": "payload-lease", "state": "leased"}), encoding="utf-8")
     f = _file(wt)
-    # autoclaim=False：本臂只判「租约 sid / 槽名是否都属于 owner 集」，不落认领（否则第二条会被首写认领挡住）
+    # autoclaim=False：本臂只判「租约 sid / 槽名是否属于 owner 集」，不落认领
     assert W.check(f, ["payload-lease"], roots=ROOTS_OF(tmp_path), autoclaim=False)["ok"] is True
-    assert W.check(f, ["slot-1"], roots=ROOTS_OF(tmp_path), autoclaim=False)["ok"] is True
+    assert W.check(f, ["slot-1"], roots=ROOTS_OF(tmp_path), autoclaim=False)["ok"] is False
+
+
+# ── P0 收尾（2026-11-17）：纯路径 token claim 不构成 owner + 存量迁移 ─────────────
+def test_pool_token_only_claim_does_not_block_real_sid(tmp_path):
+    """红先臂：旧版 claim(ids=['slot-1']) 无 `allocated_sid` ⟹ 真实会话被误判外人（实测 11-17）。"""
+    wt = _linked(tmp_path, "wts/repo/_pool/repo/slot-1")
+    cp = W.claim_path(str(wt))
+    cp.write_text(__import__("json").dumps({
+        "ids": ["slot-1"], "allocated_sid": "",
+        "worktree": str(wt), "ts_epoch": 9e18, "ttl_s": 3600}), encoding="utf-8")
+    cl = W.read_claim(str(wt))
+    assert cl.get("allocated_sid") == "" and cl.get("ids") == ["slot-1"], cl
+    loc = W.check(_file(wt), ["6af33090e9576e8b5e7782af"], roots=ROOTS_OF(tmp_path))
+    assert loc["decision"] == "allow", loc
+    assert loc.get("legacy_token_only_claim") is True, loc
+
+
+def test_pool_claim_with_allocated_sid_still_blocks_others(tmp_path):
+    """正控：带 `allocated_sid` 的正常 claim 仍独占（不得因迁移放宽归属）。"""
+    wt = _linked(tmp_path, "wts/repo/_pool/repo/slot-1")
+    W.claim(str(wt), ["6af33090e9576e8b5e7782af", "slot-1"])
+    f = _file(wt)
+    assert W.check(f, ["6af33090e9576e8b5e7782af"], roots=ROOTS_OF(tmp_path))["ok"] is True
+    assert W.check(f, ["other-session"], roots=ROOTS_OF(tmp_path))["ok"] is False
+
+
+def test_migrate_token_only_claims_dry_then_apply_idempotent(tmp_path):
+    claims = tmp_path / "gitworktrees"
+    tok = claims / "slot-1"
+    tok.mkdir(parents=True)
+    legacy = {"ids": ["slot-1"], "allocated_sid": "",
+              "worktree": "/x/_pool/repo/slot-1", "ts_epoch": 9e18, "ttl_s": 3600}
+    (tok / W.CLAIM_NAME).write_text(__import__("json").dumps(legacy), encoding="utf-8")
+    ok = claims / "slot-2"
+    ok.mkdir(parents=True)
+    good = {"ids": ["real-sid", "slot-2"], "allocated_sid": "real-sid",
+            "worktree": "/x/_pool/repo/slot-2", "ts_epoch": 9e18, "ttl_s": 3600}
+    (ok / W.CLAIM_NAME).write_text(__import__("json").dumps(good), encoding="utf-8")
+    dry = W.migrate_token_only_claims(str(claims))
+    assert dry["apply"] is False and len(dry["migrated"]) == 1, dry
+    assert __import__("json").loads((tok / W.CLAIM_NAME).read_text(encoding="utf-8"))["ids"] == ["slot-1"], \
+        "dry-run 不得写盘"
+    done = W.migrate_token_only_claims(str(claims), apply=True)
+    assert len(done["migrated"]) == 1 and done["ok"] is True, done
+    now = __import__("json").loads((tok / W.CLAIM_NAME).read_text(encoding="utf-8"))
+    assert now["ids"] == [] and now["ts_epoch"] == 0 and now["legacy_token_only_migrated"] is True, now
+    again = W.migrate_token_only_claims(str(claims), apply=True)
+    assert again["migrated"] == [], again
+    assert __import__("json").loads((ok / W.CLAIM_NAME).read_text(encoding="utf-8")) == good, \
+        "正常 claim 不得被改"

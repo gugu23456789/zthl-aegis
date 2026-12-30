@@ -7,9 +7,19 @@
 
 ---
 
-A deterministic governance layer for AI-assisted software work. It turns "the agent says it is
-done" into a set of checks a third party can rerun: every stage transition, edit, dispatch and
-verdict is gated by a command-line tool that writes a signed, replayable record.
+**A trusted-execution and verifiable-governance layer for AI agent runtimes.** It turns "the agent
+says it is done" into gates, verifiable evidence and a reproducible evaluation protocol:
+proof by re-running, not by trusting the agent's own account.
+
+- **Trusted execution**: tool calls and stage transitions run inside gates (edit budget, permission
+  routing, admission, merge guard); state writes are atomic, checksum-verifiable and crash-safe.
+- **Verifiable governance**: every decision yields an envelope with an `evidence_id` plus a redacted
+  audit log, queryable by `request_id`, with state verification and export-surface recomputation
+  that third parties can independently replay.
+- **Reproducible evaluation**: six benchmark suites, red-team vectors, audit-bureau checks and a
+  frontier-risk evaluation (loss of control / deception / manipulation) share one measurement
+  protocol and produce a systematic quantitative report carrying dispersion metrics
+  ([framework](references/frontier-risk-framework.md)).
 
 This repository is the public release channel. The documentation index is
 [`references/README.md`](references/README.md); every exported document is linked from it.
@@ -78,6 +88,13 @@ does not replace any venue's review process.
   satellite shards, with a single writer for each shard and a read-side union.
 - **Cross-review** — review and plan-refinement run through a constrained sub-agent channel with
   token/item budgets, rather than an unconstrained chat call.
+- **Release cadence** — when the private tree leads the published release package by the configured
+  number of commits (default 100, overdue at 150), `self-check` raises a WARN with a one-line theme;
+  both the count and the theme come from the release ledger and commit records, never from
+  hand-written numbers ([delivery-pipeline.md](references/delivery-pipeline.md)).
+- **Inter-session mailbox** — `gatekeeper-cli.sh mail <args>` delivers and drains id-carrying
+  messages across sessions without writing the main state or tripping a gate; protocol in
+  [runtime-base.md](references/runtime-base.md) §8.
 
 ### Plan refinement and convergence (brief)
 
@@ -90,19 +107,53 @@ does not replace any venue's review process.
   set; aggregation carries pollution provenance, and unverified discounts are reported as unadjusted.
 - **Re-runnable evidence** — round artifacts (ledger/HTML) are persisted and guarded against drift
   by the doc gates and release preflight.
-- Canonical docs: [Convergence evaluator](references/convergence-evaluator.md) ·
+- Canonical docs: [Convergence evaluator](references/review-defense.md) ·
   [MoA provenance](references/oss-moa-phase-provenance.md).
+
+### Metadata routing (DAG)
+
+The main state's metadata routing is a **one-way DAG**: writers reach the main state only through
+the gateway; satellite writers land shards/sidecars first and are merged in through the
+manifest/hot-leaf path; the read face only reads, and the compactor only rotates generations.
+There is no edge that writes state back from the read face.
+
+```mermaid
+flowchart LR
+  W["writers<br/>CLI · satellite · finding"] --> G["update_state<br/>lock + checksum + atomic replace"]
+  G --> S["main state<br/>authoritative metadata + hot index (≤6 leaves per kind)"]
+  W --> P["satellite shards<br/>payload JSONL"]
+  W --> C["cold index sidecar<br/>satellite-index.jsonl (append-only)"]
+  C --> H["hot leaves / manifest"]
+  H --> S
+  P --> R["read face / compaction"]
+  C --> R
+  R -. "read-only" .-> P
+  R -. "read-only" .-> C
+  K["compactor"] -->|"new generation"| C
+  K -->|"manifest swap"| S
+```
+
+**Acyclicity**: `write → gateway → state` and `shard/sidecar → compaction → manifest` meet only at
+the state; the read face has no write-back edge. **Crash safety**: shards/sidecars land before the
+manifest, so the old state stays intact until the swap.
 
 ### Repository layout
 
+<!-- GK-LAYOUT:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
 | Path | Purpose |
-|---|---|
+|:--|:--|
 | `gatekeeper-cli.sh` | Deterministic CLI: state, gates, audit, review, findings, cron |
 | `scripts/` | Python modules behind the CLI (each with `test_*.py` siblings) |
 | `references/` | Protocols and stage references loaded on demand; index at [`references/README.md`](references/README.md) |
+| `gk_sdk/` | Public SDK: in-process entry `Client` for the `gk-sdk/1` contract (stdlib only, no packaging, never writes state) |
+| `schema/` | Machine-readable contracts (`gk-sdk-1.json` is the verb source of truth; the CLI side is kept aligned by the `sdk-gap` gate) |
+| `examples/` | Minimal reference client and fixtures (`sdk_quickstart.py`) |
 | `monitor-schemas/` | Schemas for monitor output |
 | `assets/`, `zthl/` | Runtime assets and optional harness integration |
 | `install.sh`, `uninstall.sh` | Non-destructive install of the skill directory into `.trae/skills/` |
+
+> Generated by `gk_docgen_facts.py` from `references/selfdoc-layout.json`; an unregistered public top-level path turns `check` red.
+<!-- GK-LAYOUT:END -->
 
 ### Supported plugins (loading safety net)
 
@@ -172,7 +223,7 @@ Data and contract templates: `references/red-arm-templates.json` (red-team arms)
 | CI / build | Red CI, workflow changes, WASM build failures | `scripts/ci_smoke.sh`, `ci-diagnose`, `pre-check wasm` |
 | Keys / signatures | Leakage, replacement, expiry, tampered trust anchors | Key-integrity checks + Ed25519 verification |
 | State integrity | Tampering, concurrent read-modify-write, partial writes | `gk_json_utils.state_lock` + checksum + single write entry |
-| Budget / economy | Edit quota, raises, entropy, appeals, credit score | `gk_budget_ledger` + `gk_credit_ledger` ([spec](references/credit-economy.md)) + `gk_gate_entropy` + `gk_gate_appeal` |
+| Budget / economy | Edit quota, raises, entropy, appeals, credit score | `gk_budget_ledger` + `gk_credit_ledger` ([spec](references/economy.md)) + `gk_gate_entropy` + `gk_gate_appeal` |
 | Audit / red team | Governance defects | `audit --red` + `RED-*` stations |
 | Convergence early stop (A8/RCA) | Idle iteration (scores flat / `μ` not falling) | `gk_convergence_evaluator.py` + `pre-check convergence` |
 
@@ -184,7 +235,7 @@ when a safety net itself fails is covered by §1–§2 of the same file.
 only then can they be priced, staged and restructured (化债); in systems terms this is
 **turning implicit state into a reconcilable explicit ledger** — the faster you move, the more you
 need it, or the debt you incur shows up only as silent failures and exhausted budgets (the
-off-balance-sheet ↔ implicit-state mapping is in [credit-economy.md §0](references/credit-economy.md)).
+off-balance-sheet ↔ implicit-state mapping is in [economy.md §0](references/economy.md)).
 
 ### Requirements
 
@@ -240,6 +291,35 @@ bash gatekeeper-cli.sh audit --state            # state audit (writes audit_stat
 bash gatekeeper-cli.sh doc-align                # documentation/code drift check
 ```
 
+### SDK (gk-sdk/1)
+
+A deterministic SDK contract (`schema/gk-sdk-1.json`, <!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> read/evaluate/propose verbs; no
+`execute` tier, no state writes, no gate bypass) is available in-process via `gk_sdk.Client`
+and as an MCP stdio bridge (`scripts/gk_sdk_mcp_bridge.py`, <!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> `gk_*` tools derived from the schema).
+
+```bash
+python3 examples/sdk_quickstart.py                            # minimal reference client (3 read verbs)
+python3 scripts/gk_sdk_mcp_bridge.py --list-tools --json      # <!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> MCP tools (derived from schema)
+```
+
+Usage guide (verb table / envelope & error codes / audit log & evidence lookup / MCP bridge &
+host wiring): [`references/gk-sdk-usage.md`](references/gk-sdk-usage.md).
+
+### Project facts (auto-generated)
+
+<!-- GK-SELFDOC:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| Fact | Value | Source (recomputable) |
+|:--|:--|:--|
+| CLI commands | 53 (full list below; single source = `references/cli-protocol.md`) | `^_CMD_REG[` keys in `gatekeeper-cli.sh` |
+| CLI command names | `achievements`, `adjudicate`, `advance`, `anchor-rebase`, `appeal`, `apply-worktree`, `attribution`, `audit`, `balance`, `calibrate`, `check-changes`, `ci-diagnose`, `ci-status`, `commit`, `context`, `cron`, `discover`, `doc-align`, `docgen`, `ember`, `escalate`, `finding`, `guard-edit`, `help`, `mail`, `migrate`, `moa-aggregate`, `model-probe`, `monitor`, `node-guard`, `paper-review`, `phase-probe`, `plan-lint`, `plan-refinement`, `pr-score`, `pre-check`, `pre-tool-check`, `project-register`, `push`, `reflect`, `release-check`, `replay`, `resolve`, `search`, `self-check`, `set-key`, `stage-detail`, `state`, `state-patch`, `swe-rb`, `t-star`, `trace`, `workers` | same (auto-tracks additions/renames) |
+| self-check checks | 45 | `def check_*` in `gk_self_check.py` |
+| SDK verbs | 19 | `schema/gk-sdk-1.json` |
+| red-team stations | 16 | `Step("RED-*")` in `gk_chain.py` |
+| test entry | `bash scripts/_accept_cli.sh` | acceptance gate (recommended); `python -m pytest` is debug-only |
+
+> Generated by `gk_docgen_facts.py`; drift turns `check` red.
+<!-- GK-SELFDOC:END -->
+
 ### One-click slash commands
 
 The following **optional** command shims are thin wrappers: each one delegates to
@@ -248,17 +328,22 @@ them re-implements a gate or an evidence collector. They live outside this repos
 user-level skills (`~/.trae/skills/gk-*`) and are **not** installed by `install.sh`; without
 them, run the equivalent CLI invocation directly (shown in the last column).
 
-| Command | What it does | CLI equivalent |
-|---|---|---|
+<!-- GK-CHAINS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| Chain | What it does | CLI equivalent |
+|:--|:--|:--|
 | `/gk-chain` | Run a sequence chain: `run standing\|audit\|red`, with `--only`, `--from/--to`, `--dry-run` | `python3 scripts/gk_chain.py run <chain> [flags]` |
-| `/gk-audit` | Audit bureau: `plan_lint` gate, then the per-station audit sequence or `audit --all` | `scripts/gk_chain.py run audit` / `gatekeeper-cli.sh audit --all` |
+| `/gk-audit` | Audit bureau: `plan_lint` first, then the per-station audit sequence or `audit --all` | `python3 scripts/gk_chain.py run audit` |
 | `/gk-red` | Red-team sequence: the 16 `RED-*` stations, composable per station | `python3 scripts/gk_chain.py run red [--only ...]` |
-| `/gk-refine` | Plan refinement: `plan_lint` → six arms → MoA aggregate/HTML | `gatekeeper-cli.sh plan-refinement <plan> --task "<task>"` |
-| `/gk-accept` | Acceptance run: affected subset or full regression (`scripts/_accept_cli.sh`) | `bash scripts/_accept_cli.sh` |
-| `/gk-finding` | Finding ledger: `dup-check` / `register` / `verify` / `close` / `status` | `gatekeeper-cli.sh finding <sub> ...` |
-| `/gk-status` | Read-only overview: stage, budget, credit score (observation only), debt, findings, worktrees | `gatekeeper-cli.sh state` + `apply-worktree --reclaim` (dry-run) |
-| `/gk-selfcheck` | Environment self-check: state integrity, provider, graph baseline, subagent env | `gatekeeper-cli.sh self-check` |
-| `/gk-doc` | Documentation sync: `docgen --check` → `docgen` → `doc-align` | `gatekeeper-cli.sh docgen --check` / `doc-align` |
+| `/gk-refine` | Plan refinement: `plan_lint` → six arms → MoA aggregate/HTML | `bash gatekeeper-cli.sh plan-refinement <plan> --task-from-plan --run --chain` |
+| `/gk-accept` | Acceptance run: affected subset or full regression | `bash scripts/_accept_cli.sh` |
+| `/gk-finding` | Finding ledger: `dup-check` / `register` / `verify` / `close` / `status` | `bash gatekeeper-cli.sh finding <sub> ...` |
+| `/gk-status` | Read-only overview: stage, budget, unaudited debt, findings, worktrees | `bash gatekeeper-cli.sh state` |
+| `/gk-selfcheck` | Environment self-check: state integrity, provider, graph baseline, subagent env | `bash gatekeeper-cli.sh self-check` |
+| `/gk-doc` | Documentation sync: `docgen --check` → `docgen` → `doc-align` | `bash gatekeeper-cli.sh docgen --check` |
+| `/gk-bench` | Bench/measurement + mapping chain: collect six suites → roll baseline → `measurements.json` → fact blocks → coverage matrix → re-check (incl. red vectors / SDK contract / paper facts) | `python3 scripts/gk_measure_collect.py --sync` |
+
+> Generated by `gk_docgen_facts.py` from `references/oneclick-chains.json`; any dangling CLI command, chain name, or script path turns `check` red.
+<!-- GK-CHAINS:END -->
 
 Commands resolve the skill root at runtime instead of hardcoding a user path:
 
@@ -324,7 +409,7 @@ Model defaults are code constants (see the `DS_*` / `MIMO_*` block at the top of
 `gatekeeper-cli.sh`) and are overridable only through the env vars above; no model weights are
 downloaded by this repository.
 
-**Self-check / doctor**: `gatekeeper-cli.sh self-check` is the doctor entry point (30+ checks:
+**Self-check / doctor**: `gatekeeper-cli.sh self-check` is the doctor entry point (<!-- GK-AUTO:selfcheck_checks -->45<!-- /GK-AUTO --> checks:
 state/checksums, HMAC, API-key presence and provider reachability, GitNexus baseline plus
 version/latency, `hooks.json` registration state, model/endpoint/env value validation, sandbox
 wrapper state, cron tick freshness and overdue jobs, tenant safety, review coverage). WARN items
@@ -359,7 +444,9 @@ unified configuration and provider adapters are on the roadmap.
 ### Tests
 
 ```bash
-python -m pytest scripts/ -q
+bash scripts/_accept_cli.sh                              # acceptance gate: affected subset / full regression (recommended)
+bash scripts/_accept_cli.sh scripts/test_gk_sdk_docs.py  # single suite
+python -m pytest scripts/ -q                             # debugging only, not a substitute for the gate
 ```
 
 Tests are red-first: a fix lands with a test that fails on the previous commit. Performance-
@@ -470,3 +557,30 @@ promotable.
   backend- or code-constants. Next: one model-agnostic slot with unified configuration
   (endpoint, model id, parameters, prompt version, thresholds) + provider adapters, recording
   the model version/parameters for every verdict.
+
+### Resident features and self-description coverage
+
+The release gate `gk_doc_features.py` requires the following resident capabilities to be
+searchable in this self-description. The registry is
+[`references/resident-features.json`](references/resident-features.json); new resident
+capabilities must be registered there, and the Chinese [README.md](README.md) carries the
+canonical table.
+
+| Feature | Entry point / file | Notes |
+|:--|:--|:--|
+| State WAL | `gk_satellite` (append shards + index leaves) | appends land in a shard first, then per-arm index leaves; recovery rebuilds from the union of shards |
+| Benchmarks | `gk_bench_state` · `bench-nightly` · `references/bench-baseline.json` | state benchmark and nightly regression baseline |
+| Supply-chain manifests | `PROVENANCE.json` · `SBOM.cdx.json` (CycloneDX) | provenance and dependency manifests shipped with the release |
+| MCP tool surface | `pre_tool_hook.py` (`MCP_WRITE_VERBS` / `_mcp_inner_tool`) + `gk_mcp_loader.py` | write-verb normalization + `GK_MCP_WRITE_GATE` fallback; the loader verifies manifest declarations and probes SDK symbol surfaces instead of guessing versions |
+| Browser tool surface | `R0.18` | executable-surface check for browser tools |
+| External archive | `references/archive.json` (Concept DOI) | external archival and DOI resolution |
+| Balance audit | `balance --audit` / `balance --record` / `balance --usage` | periodic or random sampling; `DROP_FAST` / `INSUFFICIENT_BALANCE` / `CACHE_COLLAPSE` |
+| Hook sync | `gk_hook_manage.py sync` | detect drift → write → read-back verify; zero writes when there is no drift |
+| Write verification | `gk_edit_verify` | sha256 / anchor / line read-back, so "edited but not landed" is caught |
+| Malware patterns | `gk_threat_patterns` + Gate R0.19 | single pattern source; EDIT payloads are judged inside and outside the governed scope |
+| Credit ledger | `gk_credit_ledger` / `credit-ledger.jsonl` | append-only side ledger with sealing; observation only, no gate consumes the score (see [economy.md](references/economy.md)) |
+| Non-interactive credential gate | hook Gate R0.20 | blocks https `git push` that could trigger a host login prompt; SSH remotes or an explicit non-interactive setup pass |
+| SARIF output | `gk_sarif.py` | normalizes static results to SARIF 2.1.0; `--gate` makes error-level findings fail |
+| Phase probe (private) | `phase-probe` | the public package returns `PLUGIN_NOT_SHIPPED`; statistics and arm design are not shipped |
+| Release cadence | `gk_release_cadence` · `docs/oss/release-line.json` | leads the published package by ≥100 commits (`OVERDUE` ≥150) ⟹ self-check WARN; the theme is derived deterministically from commit types and touched areas; `--check` exits 1/2 |
+| External archive sync | `gk_zenodo_sync` | archive preflight + Concept DOI resolution; no release when it cannot resolve |

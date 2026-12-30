@@ -25,7 +25,7 @@ Contract (compatible with bash heredoc, see docs/analysis/2026-08-10-audit-4to5-
 Usage:
   python3 scripts/gk_audit_state.py --state  [--state-file <f>] [--skill-dir <d>]
   python3 scripts/gk_audit_state.py --hint | --self | --hook | --red | --cost  (Phase 4c-4g)
-  python3 scripts/gk_audit_state.py --all                               (57 项聚合)
+  python3 scripts/gk_audit_state.py --all                               (63 项聚合)
 
 Exit codes: 0 = OK (JSON on stdout), 1 = error JSON (stderr not swallowed).
 2026-08-19: Phase 4a — 从 cmd_audit bash heredoc L4952-5115 迁移。
@@ -661,6 +661,8 @@ def check_state_file(state_path: str, skill_dir: str = _SKILL_DIR) -> dict:
                 continue
             try:
                 pub = load_pem_public_key(open(pp, "rb").read())
+                from gk_ed25519_guard import assert_safe as _assert_safe
+                _assert_safe(pub, sig_bin)      # P5：小阶点/非规范 S ⟹ 换下一把
                 for data in cands:
                     try:
                         pub.verify(sig_bin, data)
@@ -1415,12 +1417,128 @@ def _register_audit_findings(state_path: str, failures: list, domain: str = "cos
 
 
 # ---------------------------------------------------------------------------
+# Phase 4h: AUDIT-SDK（2026-12-29）— agent 运行时可信执行 / 可验证治理的 SDK 面（6 项）
+#   为什么：红队/审计署对 SDK 长期零覆盖（SDK 是本版最大新增面，但审计 --all 只有
+#   sdk_log_maintenance 一个维护槽）。本域把「契约 ↔ 分派 ↔ MCP 桥 ↔ 审计 sidecar」
+#   的可验证闭环纳入审计署聚合，审计 --all 即同步覆盖 SDK。
+# ---------------------------------------------------------------------------
+
+def check_sdk(skill_dir: str = _SKILL_DIR, state_path: str = "") -> dict:
+    """AUDIT-SDK 6 项：契约自检 / 能力覆盖 / 契约↔分派等价 / 证据回环脱敏 / MCP 派生 / 降级显式。"""
+    checks = []
+    scripts = os.path.join(str(skill_dir), "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    sd = str(skill_dir)
+
+    # SDK-01: 契约自检（schema + 样例 + 锚点）
+    try:
+        import gk_sdk_schema as _SS
+        chk = _SS.check()
+        ok1 = bool(chk.get("ok"))
+        d1 = "verbs=%s issues=%d" % (chk.get("verbs"), len(chk.get("issues") or []))
+    except Exception as e:  # noqa: BLE001 — 审计域失败记 FAIL，不抛
+        _SS, chk = None, {}
+        ok1, d1 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_contract_selfcheck", "declared": d1,
+                   "replay": "gk_sdk_schema.check().ok", "match": ok1,
+                   "issues": [] if ok1 else ["契约自检失败（gk_sdk_schema.py --check）"]})
+
+    # SDK-02: 能力覆盖门（capabilities ↔ schema，防止「文档宣称有、实现无」）
+    try:
+        cov = _SS.check_coverage() if _SS is not None else {"ok": False}
+        ok2 = bool(cov.get("ok"))
+        d2 = "issues=%d" % len(cov.get("issues") or [])
+    except Exception as e:  # noqa: BLE001
+        ok2, d2 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_capability_coverage", "declared": d2,
+                   "replay": "gk_sdk_schema.check_coverage().ok", "match": ok2})
+
+    # SDK-03: 契约 ↔ Client 分派集合等价（幽灵动词 / 缺口动词 = 可验证治理的欺骗面）
+    try:
+        import inspect
+        import gk_sdk
+        from gk_sdk import client as _C
+        verbs = set(_SS.load_schema()["verbs"])
+        body = inspect.getsource(_C.Client.call)
+        missing = [v for v in sorted(verbs) if ('"%s"' % v) not in body]
+        ok3 = (set(_C.TIERS) == verbs
+               and len(set(_C._VERB_METHODS)) == len(verbs)
+               and not missing)
+        d3 = "verbs=%d missing=%s" % (len(verbs), ",".join(missing[:3]))
+    except Exception as e:  # noqa: BLE001
+        ok3, d3 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_contract_dispatch_equiv", "declared": d3,
+                   "replay": "set(Client.TIERS)==schema verbs && call 分派覆盖全部 verbs",
+                   "match": ok3})
+
+    # SDK-04: 证据回查闭环 + 脱敏（record → find_evidence；不得回传 request 明文）
+    ok4, d4, issues4 = False, "", []
+    try:
+        import tempfile
+        import shutil
+        import gk_sdk_log as _L
+        tmp = tempfile.mkdtemp(prefix="gk_audit_sdk_")
+        try:
+            st = os.path.join(tmp, "state.json")
+            with open(st, "w", encoding="utf-8") as fh:
+                json.dump({"audit": True}, fh)
+            _L.record(st, "state.get", tier="read", ok=True,
+                      evidence_id="audit0000000000", request_id="audit-rt",
+                      request={"secret": "AUDIT_TOPSECRET"})
+            hit = _L.find_evidence(st, request_id="audit-rt")
+            blob = json.dumps(hit, ensure_ascii=False)
+            ok4 = (bool(hit.get("found"))
+                   and "request" not in (hit.get("record") or {})
+                   and "AUDIT_TOPSECRET" not in blob)
+            d4 = "found=%s matches=%s" % (hit.get("found"), hit.get("matches"))
+            if not ok4:
+                issues4.append("证据回查未命中或回传了请求明文")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    except Exception as e:  # noqa: BLE001
+        ok4, d4 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_evidence_roundtrip", "declared": d4,
+                   "replay": "record → find_evidence：命中且 record 无 request 键", "match": ok4,
+                   "issues": issues4})
+
+    # SDK-05: MCP 透传桥工具集自 schema 派生（禁手写；execute 不得混入只读）
+    try:
+        import gk_mcp_loader as _ML
+        verbs = _SS.load_schema()["verbs"]
+        want = {"gk_" + v.replace(".", "_") for v, spec in verbs.items()
+                if str((spec or {}).get("tier") or "") != "execute"}
+        got = set(_ML.sdk_read_tools())
+        ok5 = got == want and bool(want)
+        d5 = "tools=%d want=%d" % (len(got), len(want))
+    except Exception as e:  # noqa: BLE001
+        ok5, d5 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_mcp_tools_derived", "declared": d5,
+                   "replay": "gk_mcp_loader.sdk_read_tools() == 由 schema verbs 派生", "match": ok5})
+
+    # SDK-06: 公开包缺私仓后端必须显式降级（不伪装成功；STATE_UNAVAILABLE 而非 ok=true）
+    try:
+        cp = Path(sd) / "gk_sdk" / "client.py"
+        src = cp.read_text(encoding="utf-8", errors="replace") if cp.is_file() else ""
+        ok6 = src.count("except ImportError") >= 3 and "STATE_UNAVAILABLE" in src
+        d6 = "ImportError_guards=%d" % src.count("except ImportError")
+    except Exception as e:  # noqa: BLE001
+        ok6, d6 = False, "%s: %s" % (type(e).__name__, e)
+    checks.append({"field": "sdk_private_backend_degrade", "declared": d6,
+                   "replay": "gk_sdk/client.py：三动词 ImportError → STATE_UNAVAILABLE", "match": ok6})
+
+    return {"sdk_checks": checks,
+            "audit_summary": {"total_fields": len(checks),
+                              "matches": sum(1 for c in checks if c.get("match"))}}
+
+
+# ---------------------------------------------------------------------------
 # Aggregator — 57 项全量 (Phase 4a state 21 + hint 4 + self 5 + hook 6 + red 12 + cost 9)
 # ---------------------------------------------------------------------------
 
 def run_all(state_path: str, skill_dir: str = _SKILL_DIR) -> dict:
-    """Aggregate all Phase 4a-4g checks into one dict (57 checks total:
-    state 21 + hint 4 + self 5 + hook 6 + red 12 + cost 9)."""
+    """Aggregate all Phase 4a-4h checks into one dict (63 checks total:
+    state 21 + hint 4 + self 5 + hook 6 + red 12 + cost 9 + sdk 6)."""
     out = {}
     out.update(check_state_file(state_path, skill_dir))
     out.update(check_hint(skill_dir))
@@ -1428,12 +1546,14 @@ def run_all(state_path: str, skill_dir: str = _SKILL_DIR) -> dict:
     out.update(check_hook(skill_dir, state_path))
     out.update(check_red(skill_dir))
     out.update(check_cost(skill_dir, state_path))
+    out.update(check_sdk(skill_dir, state_path))
     all_checks = (out.get("state_checks", []) + out.get("hint_checks", [])
                   + out.get("self_checks", []) + out.get("hook_checks", [])
-                  + out.get("red_checks", []) + out.get("cost_checks", []))
+                  + out.get("red_checks", []) + out.get("cost_checks", [])
+                  + out.get("sdk_checks", []))
     out["audit_summary"] = {"total_fields": len(all_checks),
                             "matches": sum(1 for c in all_checks if c.get("match"))}
-    out["domains"] = ["state", "hint", "self", "hook", "red", "cost"]
+    out["domains"] = ["state", "hint", "self", "hook", "red", "cost", "sdk"]
     # 失败项登记 finding（source=audit / owner=security）；登记失败不阻断审计输出。
     # 2026-11-11：self 域同样登记 —— dead-man switch 的价值就在「FAIL 必须变成可见 finding」。
     _register_audit_findings(state_path, out.get("cost_failures") or [], "cost")
@@ -1499,6 +1619,24 @@ def main(argv=None):
                     result["edit_log"] = edit_log_stats(state_path)
                 except Exception as _se:
                     print(json.dumps({"edit_log_stats_error": str(_se)}), file=sys.stderr)
+            # 2026-12-27（P7 / S2c）：SDK 调用审计 sidecar 维护（轮转 + 归档按段丢弃）+ 只读体检。
+            #   与 edit-log 同槽（`--all` 的低频 maintenance 面），**不新增命令**；无模块（裁剪包）⟹ 跳过。
+            try:
+                from gk_sdk_log import audit_status as _sdk_log_status
+                from gk_sdk_log import purge_sdk_log_archive, rotate_sdk_log
+            except Exception:  # noqa: BLE001 — 裁剪包无该模块：不报错、不占字段
+                pass
+            else:
+                try:
+                    result["sdk_log_maintenance"] = {"rotate": rotate_sdk_log(state_path),
+                                                     "purge": purge_sdk_log_archive(state_path)}
+                except Exception as _sm:
+                    print(json.dumps({"sdk_log_maintenance_error": str(_sm)}), file=sys.stderr)
+                    result["sdk_log_maintenance"] = {"error": str(_sm)}
+                try:
+                    result["sdk_log"] = _sdk_log_status(state_path)
+                except Exception as _ss:
+                    print(json.dumps({"sdk_log_status_error": str(_ss)}), file=sys.stderr)
             # 2026-10-31（§9.7 待决③）：审计署聚合后**触发** outcome producer。
             #   未配置 `GK_AUDIT_OUTCOME_ENDPOINT` ⟹ 只落 advisory（不伪造 success）。
             try:

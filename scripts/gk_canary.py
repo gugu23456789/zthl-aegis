@@ -52,6 +52,14 @@ ROTATE_DEBOUNCE_S = 60
 # **有界旋转环**：最多保留 K 代目录（K=3）。第 4 代复用第 1 代的目录（重写内容），
 # ⟹ 磁盘/注册表/判定面都恒定有界；旧地图的路径仍在册 ⟹ 仍然必暴露。
 MAX_SLOTS = 3
+# 不变量上限（2026-11-18 RED-ROUTE）：注册表可写 ⟹ 伪造 slots/decoys/未来时间会把 hook
+#   热路径拖慢或让旋转门永久 debounce；`load()` 统一钳制并打 `_sanitized` 事实。
+MAX_DECOYS = MAX_SLOTS * 8 + 1
+MAX_OWNERS = 8
+FUTURE_SKEW_S = 60
+# 注册表体积上限（热路径保护）：正常注册表 ~5KB；超限 ⟹ 不解析、按不可信空表处理。
+# 否则 2 万条 decoy 的 2MB JSON 会让每次工具调用都付 ~36ms 解析成本。
+MAX_REGISTRY_BYTES = 256 * 1024
 
 
 def _norm(p) -> str:
@@ -95,20 +103,94 @@ def repo_root_of(path) -> Path | None:
 
 
 def registry_path(repo_root) -> Path:
+    """金丝雀注册表路径（单源命名，禁调用点各自拼接）。"""
     return Path(repo_root) / REGISTRY_NAME
 
 
 def decoy_dir(repo_root, dirname: str = DECOY_DIRNAME) -> Path:
+    """诱饵目录路径（单源命名；dirname 覆盖口仅供测试注入）。"""
     return Path(repo_root) / dirname
 
 
+def _sanitize(reg: dict) -> dict:
+    """注册表不变量钳制：返回浅拷贝 + `_sanitized` 越界项清单。
+
+    防的是**可写注册表被伪造**后的两类后果：
+      ① 海量 decoys / 超界 slots ⟹ hook 热路径 O(n) 被拖慢；
+      ② generation/rotated_ts 推到未来 ⟹ 旋转门永久 debounce（防线被冻结）。
+    钳制不是签名：它只能让伪造「不生效」，不能证明注册表未被动过。
+    """
+    flags = []
+    reg = dict(reg)
+    slots = [str(s) for s in (reg.get("slots") or []) if isinstance(s, str) and s]
+    if len(slots) > MAX_SLOTS:
+        flags.append("slots>%d" % MAX_SLOTS)
+        slots = slots[:MAX_SLOTS]
+    decoys = [d for d in (reg.get("decoys") or []) if isinstance(d, dict)]
+    if len(decoys) > MAX_DECOYS:
+        flags.append("decoys>%d" % MAX_DECOYS)
+        decoys = decoys[:MAX_DECOYS]
+    gen = reg.get("generation")
+    if not isinstance(gen, int) or isinstance(gen, bool) or gen < 1:
+        flags.append("generation-invalid")
+        gen = 1
+    owners = reg.get("owner_sids")
+    if not isinstance(owners, list):
+        owners = []
+    owners = [str(x) for x in owners if isinstance(x, str) and x]
+    if len(owners) > MAX_OWNERS:
+        flags.append("owner_sids>%d" % MAX_OWNERS)
+        owners = owners[:MAX_OWNERS]
+    now = time.time()
+    for key in ("rotated_ts", "installed_ts"):
+        try:
+            v = float(reg.get(key) or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        if v > now + FUTURE_SKEW_S:
+            flags.append(key + "-future")
+            v = 0.0
+        reg[key] = v
+    reg["slots"], reg["decoys"], reg["generation"] = slots, decoys, gen
+    reg["owner_sids"] = owners
+    reg["_sanitized"] = flags
+    return reg
+
+
 def load(repo_root) -> dict | None:
+    p = registry_path(repo_root)
     try:
-        reg = json.loads(registry_path(repo_root).read_text(encoding="utf-8"))
+        size = p.stat().st_size
+    except OSError:
+        return None
+    if size > MAX_REGISTRY_BYTES:
+        # 体积超限 ⟹ 不解析（热路径保护）；按不可信空表处理（无 owner / 无 decoy / 拒绝轮转）。
+        return {"version": VERSION, "owner_sid": "", "owner_sids": [], "slots": [],
+                "generation": 0, "decoys": [], "prefixes": [PREFIX],
+                "_sanitized": ["registry-oversize(%d>%d)" % (size, MAX_REGISTRY_BYTES)]}
+    try:
+        reg = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(reg, dict) or int(reg.get("version") or 0) != VERSION:
+    if not isinstance(reg, dict):
         return None
+    try:
+        ver = int(reg.get("version") or 0)
+    except (TypeError, ValueError):
+        return None
+    if ver != VERSION:
+        return None
+    sig = str(reg.pop("_sig", "") or "")
+    reg = _sanitize(reg)
+    try:
+        import gk_threat as threat
+        if threat.has_signing_key():
+            if not sig:
+                reg["_sanitized"].append("sig-missing")
+            elif not threat.verify_payload(reg, sig, exclude=("_sig", "_sanitized")):
+                reg["_sanitized"].append("sig-invalid")
+    except Exception:  # noqa: BLE001 — 边界：验签层不可用按无签名模式
+        pass
     return reg
 
 
@@ -124,10 +206,28 @@ def _write(p: Path, text: str) -> None:
     p.write_text(text, encoding="utf-8")
 
 
+def _registry_sig(reg: dict) -> str:
+    """注册表签名（专用 threat HMAC 钥；无钥 ⟹ `""`，退回无签名模式）。"""
+    try:
+        import gk_threat as threat
+        return threat.sign_payload(reg, exclude=("_sig", "_sanitized"))
+    except Exception:  # noqa: BLE001 — 边界：签名不可用不阻断落盘
+        return ""
+
+
+def _untrusted(reg: dict | None) -> bool:
+    """注册表是否被判定为不可信（签名缺失/无效，或任一不变量越界）。"""
+    return bool((reg or {}).get("_sanitized"))
+
+
 def _save(repo_root, reg: dict) -> None:
     p = registry_path(repo_root)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(reg, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    clean = {k: v for k, v in reg.items() if k not in ("_sanitized", "_sig")}
+    sig = _registry_sig(clean)
+    if sig:
+        clean["_sig"] = sig
+    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     os.replace(tmp, p)
 
 
@@ -206,11 +306,18 @@ def install(repo_root, owner_sid: str = "") -> dict:
         return {"ok": False, "error": "NOT_A_REPO", "repo": str(repo_root)}
     reg_p = registry_path(rr)
     old = load(rr)
-    if old and str(old.get("owner_sid") or "") not in ("", str(owner_sid or "")):
+    # 不可信（签名缺失/无效）的注册表不算「别人的合法安装」⟹ 允许重装覆盖（恢复入口）。
+    if old and not _untrusted(old) \
+            and str(old.get("owner_sid") or "") not in ("", str(owner_sid or "")):
         return {"ok": False, "error": "ALREADY_INSTALLED",
                 "owner_sid": old.get("owner_sid"),
                 "note": "注册表已属别的会话；禁覆写（先人工确认归属）"}
     now = time.time()
+    try:
+        import gk_threat as threat
+        threat.ensure_signing_key()     # 专用 HMAC 钥（安装时创建；不在读路径自动生成）
+    except Exception:  # noqa: BLE001 — 边界：无钥退回无签名模式
+        pass
     _materialize(rr, DECOY_DIRNAME, DECOY_DIRNAME)
     decoys = _entries(rr, DECOY_DIRNAME, gen=1) + [_registry_entry(rr)]
     reg = {"version": VERSION, "tool": "gk_canary", "owner_sid": str(owner_sid or ""),
@@ -235,6 +342,10 @@ def rotate(repo_root, owner_sid: str = "", nonce: str = "",
     if not reg:
         return {"ok": False, "error": "NOT_INSTALLED",
                 "note": "先 install（未安装时旋转无意义）"}
+    if _untrusted(reg):
+        return {"ok": False, "error": "REGISTRY_UNTRUSTED",
+                "sanitized": reg.get("_sanitized") or [],
+                "note": "签名缺失/无效 ⟹ 拒绝轮转（防把伪造注册表重新签名洗白）"}
     current_owner = str(reg.get("owner_sid") or "")
     owners = set(reg.get("owner_sids") or ([current_owner] if current_owner else []))
     if owner_sid and owners and str(owner_sid) not in owners:
@@ -244,7 +355,7 @@ def rotate(repo_root, owner_sid: str = "", nonce: str = "",
     gen = int(reg.get("generation") or 1) + 1
     # **有界环**：槽位按创建序保存，第 (gen-1) % K 个槽位复用（重写内容），
     # 前 K 代才新建目录。⟹ 目录数 ≤ K，注册表/判定面恒定有界；旧路径仍在册。
-    slots = [str(s) for s in (reg.get("slots") or [DECOY_DIRNAME]) if s]
+    slots = [str(s) for s in (reg.get("slots") or [DECOY_DIRNAME]) if s][:MAX_SLOTS]
     idx = (gen - 1) % MAX_SLOTS
     if idx < len(slots):
         target = slots[idx]
@@ -286,16 +397,35 @@ def maybe_rotate(repo_root, min_interval_s: float | None = None, on_hit: bool = 
         return {"rotated": False, "reason": "not_installed"}
     now = time.time() if now is None else float(now)
     interval = ROTATE_DEBOUNCE_S if min_interval_s is None else max(0.0, float(min_interval_s))
-    gen = int(reg.get("generation") or 1)
-    last = float(reg.get("rotated_ts") or reg.get("installed_ts") or 0)
+    try:
+        gen = int(reg.get("generation") or 1)
+    except (TypeError, ValueError):
+        gen = 1
+    try:
+        last = float(reg.get("rotated_ts") or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    try:
+        inst = float(reg.get("installed_ts") or 0)
+    except (TypeError, ValueError):
+        inst = 0.0
+    if last > now + FUTURE_SKEW_S:      # 未来时间 = 伪造（load 已钳；这里防直接传 reg）
+        last = 0.0
+    never_rotated = gen <= 1 or last <= 0 or (inst > 0 and abs(last - inst) < 1e-3)
+    if not on_hit and never_rotated:
+        last = inst if inst <= now + FUTURE_SKEW_S else 0.0
+        never_rotated = last <= 0
     # 首次命中（还没旋转过）⟹ 立即旋转：诱饵被看见就作废，不等预热窗口；
     # 周期面（on_hit=False）不吃这个豁免，仍须等满 interval。
-    if (gen > 1 or not on_hit) and now - last < interval:
+    if not never_rotated and now - last < interval:
         return {"rotated": False, "reason": "debounced",
                 "next_eligible_in_s": round(interval - (now - last), 1),
-                "generation": reg.get("generation")}
+                "generation": reg.get("generation"),
+                "sanitized": reg.get("_sanitized") or []}
     out = rotate(rr, owner_sid=str(reg.get("owner_sid") or ""), now=now)
     out["rotated"] = bool(out.get("ok"))
+    if not out.get("ok"):
+        out["reason"] = out.get("error") or "rotate_failed"
     return out
 
 
@@ -311,7 +441,7 @@ def scan(text: str, reg: dict | None = None, repo_root=None) -> list[dict]:
     if not t:
         return []
     hits = []
-    for decoy in reg.get("decoys") or []:
+    for decoy in (reg.get("decoys") or [])[:MAX_DECOYS]:
         rel = str(decoy.get("rel") or "").rstrip("/")
         ab = _norm(decoy.get("abs") or "")
         if (rel and rel in t) or (ab and ab in t):
@@ -400,7 +530,8 @@ def status(repo_root) -> dict:
             "rotated_at": reg.get("rotated_at", ""),
             "decoy_count": len(decoys),
             "retired_count": sum(1 for d in decoys if d.get("retired")),
-            "prefixes": reg.get("prefixes") or []}
+            "prefixes": reg.get("prefixes") or [],
+            "sanitized": reg.get("_sanitized") or []}
 
 
 def main(argv=None) -> int:

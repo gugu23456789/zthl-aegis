@@ -1,0 +1,95 @@
+{
+  "schema": "gk-selfdoc-layout/1",
+  "what": "自述文档「目录结构 / Repository layout」表的单一事实源：gk_docgen_facts.py 依此渲染 zh/en 两表并做覆盖校验（公开顶层路径必须出现在 entries 或 omitted，否则 check 判红）。新增顶层目录/文件必须登记。",
+  "entries": [
+    {
+      "paths": [
+        "gatekeeper-cli.sh"
+      ],
+      "zh": "确定性 CLI：state、门禁、审计、评审、finding、cron",
+      "en": "Deterministic CLI: state, gates, audit, review, findings, cron"
+    },
+    {
+      "paths": [
+        "scripts/"
+      ],
+      "zh": "CLI 背后的 Python 模块（每个都有配对的 `test_*.py`）",
+      "en": "Python modules behind the CLI (each with `test_*.py` siblings)"
+    },
+    {
+      "paths": [
+        "references/"
+      ],
+      "zh": "按需加载的协议与阶段参考；索引见 [`references/README.md`](references/README.md)",
+      "en": "Protocols and stage references loaded on demand; index at [`references/README.md`](references/README.md)"
+    },
+    {
+      "paths": [
+        "gk_sdk/"
+      ],
+      "zh": "公开 SDK：`gk-sdk/1` 契约的进程内入口 `Client`（stdlib only，不打包、不写 state）",
+      "en": "Public SDK: in-process entry `Client` for the `gk-sdk/1` contract (stdlib only, no packaging, never writes state)"
+    },
+    {
+      "paths": [
+        "schema/"
+      ],
+      "zh": "机器可读契约（`gk-sdk-1.json` 是动词单源，CLI 侧另有 `sdk-gap` 门对齐）",
+      "en": "Machine-readable contracts (`gk-sdk-1.json` is the verb source of truth; the CLI side is kept aligned by the `sdk-gap` gate)"
+    },
+    {
+      "paths": [
+        "examples/"
+      ],
+      "zh": "最小参考客户端与夹具（`sdk_quickstart.py`）",
+      "en": "Minimal reference client and fixtures (`sdk_quickstart.py`)"
+    },
+    {
+      "paths": [
+        "monitor-schemas/"
+      ],
+      "zh": "monitor 输出的 schema",
+      "en": "Schemas for monitor output"
+    },
+    {
+      "paths": [
+        "assets/",
+        "zthl/"
+      ],
+      "zh": "运行时资产与可选的 harness 集成",
+      "en": "Runtime assets and optional harness integration"
+    },
+    {
+      "paths": [
+        "install.sh",
+        "uninstall.sh"
+      ],
+      "zh": "非破坏安装到 `.trae/skills/`",
+      "en": "Non-destructive install of the skill directory into `.trae/skills/`"
+    }
+  ],
+  "omitted": [
+    ".gitattributes",
+    ".gitignore",
+    ".github",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "CONVENTIONS.md",
+    "FILES.md",
+    "LICENSE",
+    "MAINTENANCE.md",
+    "PROVENANCE.md",
+    "README.en.md",
+    "README.md",
+    "RELEASE-NOTES",
+    "SECURITY.md",
+    "SKILL.md",
+    "THIRD_PARTY_LICENSES",
+    "THIRD_PARTY_NOTICES.md",
+    "llms.txt",
+    "mcp_manifest.example.json",
+    "requirements-ci.txt",
+    "requirements-runtime.txt",
+    "vendor"
+  ]
+}

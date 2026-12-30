@@ -66,6 +66,14 @@ jobs:
       - name: package/hook integrity
         # 发布前最后一道注册面检查：命令 / 插件 / 钩子注册了就必须有载体。
         run: python scripts/gk_package_integrity.py --json
+      - name: ensure ripgrep (rg)
+        # 公开 CI 的 ubuntu-24.04 镜像不保证带 rg；gatekeeper-cli.sh 只认可信绝对目录且缺位即
+        # fail-closed（DEP_MISSING），不装会让 smoke/venv/verify 的整批 CLI 用例假红。
+        run: |
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          fi
+          ( /usr/local/bin/rg -V 2>/dev/null || /usr/bin/rg -V 2>/dev/null || rg -V ) | head -1
       - name: smoke gate
         run: bash scripts/ci_smoke.sh
       - name: resident feature coverage (self-description)
@@ -80,6 +88,14 @@ jobs:
         env:
           VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: python scripts/gk_release_preflight.py --version "$VERSION"
+      - name: bench baseline refresh gate (release)
+        # 2026-12-24（owner 裁定）：benchmark **每次发版都要刷新并维护增删**。
+        #   发版口径严于 nightly（90 天）：① 基线超龄 30 天 ② measurements 与基线漂移
+        #   ③ 套件集合不一致（新套件没滚进基线 / 基线残留已不跑的套件）⟹ 任一即红。
+        #   基线仍由人复核后 `gk_bench_compare.py --init-baseline` 滚动（CI 不改基线，避免自证）。
+        run: >
+          python scripts/gk_measure_collect.py --check --max-age-days 30
+          --expect-suites state,satellite,gate,release,runtime,chain
 
   release:
     name: package + publish (privileged, no third-party installs)
@@ -166,8 +182,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          NOTES=(--generate-notes)
-          [ -f "RELEASE-NOTES/RELEASE-NOTES-$VERSION.md" ] && NOTES=(--notes-file "RELEASE-NOTES/RELEASE-NOTES-$VERSION.md")
+          # 2026-12-30（事故）：原先缺文件就退回 --generate-notes，而 GitHub 会用
+          #   **commit message** 自动生成 ⟹ 私仓投稿/评审面向的提交标题被原样贴到公开 Release。
+          #   改为 fail-loud：notes 文件必须在导出面内且已过滤研究面。
+          NOTES_FILE="RELEASE-NOTES/RELEASE-NOTES-$VERSION.md"
+          if [ ! -f "$NOTES_FILE" ]; then
+            echo "::error::缺 $NOTES_FILE（禁止 --generate-notes：会把私仓 commit message 贴到公开 Release）"
+            exit 1
+          fi
+          NOTES=(--notes-file "$NOTES_FILE")
           # 7 个资产 = 5 核心 + 2 基准；基准步 continue-on-error，缺失则降级为 5 个（不静默造假）。
           ASSETS=(
             "dist/zthl-aegis-$VERSION.zip"
@@ -180,8 +203,17 @@ jobs:
             [ -f "$f" ] && ASSETS+=("$f")
           done
           echo "release assets: ${#ASSETS[@]}"
-          gh release create "$VERSION" --verify-tag "${ASSETS[@]}" \
-            --title "ZTHL Aegis $VERSION" "${NOTES[@]}"
+          # 2026-12-30（事故）：发布会因下游（Zenodo 504）失败后重跑，此时 tag 与 Release 都已存在
+          #   ⟹ gh release create 撞 "a release with the same tag name already exists" 直接死。
+          #   改成幂等：存在则 clobber 上传 + edit，不存在才 create（发布流程必须可重入）。
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "release $VERSION 已存在 ⟹ 幂等覆盖资产与说明"
+            gh release upload "$VERSION" "${ASSETS[@]}" --clobber
+            gh release edit "$VERSION" --title "ZTHL Aegis $VERSION" "${NOTES[@]}"
+          else
+            gh release create "$VERSION" --verify-tag "${ASSETS[@]}" \
+              --title "ZTHL Aegis $VERSION" "${NOTES[@]}"
+          fi
       - name: archive to Zenodo (new version)
         # 每个 Release 自动归档为 Zenodo 新版本（Concept DOI 自动指向最新）：
         #   未配置 token 时脚本自行跳过（exit 0，属**配置态**而非失败）。

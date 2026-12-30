@@ -94,18 +94,118 @@
     },
     {
       "id": "credit-economy-spec",
-      "doc": "references/credit-economy.md",
+      "doc": "references/economy.md",
       "pattern": "额度银行"
     },
     {
       "id": "credit-finding-boundary",
-      "doc": "references/credit-economy.md",
+      "doc": "references/economy.md",
       "pattern": "_FINDING_ID_RE"
     },
     {
       "id": "non-interactive-git-gate",
       "doc": "README.md",
       "pattern": "非交互凭据闸"
+    },
+    {
+      "id": "release-cadence",
+      "doc": "README.md",
+      "pattern": "gk_release_cadence"
+    },
+    {
+      "id": "en-state-wal",
+      "doc": "README.en.md",
+      "pattern": "gk_satellite"
+    },
+    {
+      "id": "en-wal-checkpoint",
+      "doc": "README.en.md",
+      "pattern": "union of shards"
+    },
+    {
+      "id": "en-bench-state",
+      "doc": "README.en.md",
+      "pattern": "gk_bench_state"
+    },
+    {
+      "id": "en-bench-nightly",
+      "doc": "README.en.md",
+      "pattern": "bench-nightly"
+    },
+    {
+      "id": "en-bench-baseline",
+      "doc": "README.en.md",
+      "pattern": "bench-baseline\\.json"
+    },
+    {
+      "id": "en-provenance-json",
+      "doc": "README.en.md",
+      "pattern": "PROVENANCE\\.json"
+    },
+    {
+      "id": "en-sbom-cyclonedx",
+      "doc": "README.en.md",
+      "pattern": "SBOM\\.cdx\\.json"
+    },
+    {
+      "id": "en-mcp-loader",
+      "doc": "README.en.md",
+      "pattern": "MCP_WRITE_VERBS"
+    },
+    {
+      "id": "en-browser-toolface-gate",
+      "doc": "README.en.md",
+      "pattern": "R0\\.18"
+    },
+    {
+      "id": "en-archive-concept-doi",
+      "doc": "README.en.md",
+      "pattern": "Concept DOI"
+    },
+    {
+      "id": "en-zenodo-sync",
+      "doc": "README.en.md",
+      "pattern": "gk_zenodo_sync"
+    },
+    {
+      "id": "en-balance-audit",
+      "doc": "README.en.md",
+      "pattern": "balance --audit"
+    },
+    {
+      "id": "en-hook-sync",
+      "doc": "README.en.md",
+      "pattern": "gk_hook_manage\\.py sync"
+    },
+    {
+      "id": "en-edit-verify",
+      "doc": "README.en.md",
+      "pattern": "gk_edit_verify"
+    },
+    {
+      "id": "en-threat-patterns",
+      "doc": "README.en.md",
+      "pattern": "gk_threat_patterns"
+    },
+    {
+      "id": "en-sarif-output",
+      "doc": "README.en.md",
+      "pattern": "gk_sarif\\.py"
+    },
+    {
+      "id": "en-credit-ledger",
+      "doc": "README.en.md",
+      "pattern": "gk_credit_ledger"
+    },
+    {
+      "id": "en-non-interactive-git-gate",
+      "doc": "README.en.md",
+      "pattern": "Non-interactive credential gate"
+    },
+    {
+      "id": "en-release-cadence",
+      "doc": "README.en.md",
+      "pattern": "gk_release_cadence"
     }
   ]
 }

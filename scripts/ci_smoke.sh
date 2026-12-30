@@ -46,6 +46,11 @@ else
   echo "(skipped: plan_lint 属质询前置 pw-sn，见 CI 的 plan-gate 作业)"
 fi
 
+echo "== sdk-contract drift gate =="
+# S4（2026-12-22）：`--check` **必须**放在 CI_PLAN_LINT 条件块之外 —— 放进条件块会
+# 默认整段跳过，漂移门以「绿」的形态静默失效（R8 同族）。
+"$PY" scripts/gk_sdk_schema.py --check
+
 echo "== 5/5 fast pytest =="
 # 2026-11-08（v0.9.8.2 实测缺陷，公开 CI smoke 双红）：原为**硬编码全量**列表，其中
 #   `test_gk_paper_review_loader.py` 属 paper-review（私仓专属，见
@@ -76,6 +81,52 @@ smoke_tests=(
   scripts/test_gk_paper_review_loader.py
   scripts/test_gk_gate_entropy.py
   scripts/test_subagent_role_tools.py
+  # S1/S4（2026-12-22）：SDK 契约门（S2/S5 落地后补 client/parity/docs 三项）。
+  scripts/test_gk_sdk_schema.py
+  scripts/test_gk_sdk_parity.py
+  scripts/test_gk_sdk_propose.py
+  scripts/test_gk_sdk_docs.py
+  scripts/test_gk_sdk_limits.py
+  scripts/test_gk_sdk_cli_parity.py
+  scripts/test_gk_sdk_quickstart.py
+  scripts/test_gk_sdk_isolation.py
+  scripts/test_moa_essay_view.py
+  scripts/test_gk_sdk_review_aggregate.py
+  scripts/test_gk_sdk_hedge_verbs.py
+  scripts/test_gk_sdk_review_score.py
+  scripts/test_gk_quota_bank_reclaim.py
+  scripts/test_gk_opcap_axis.py
+  scripts/test_gk_plugin_manifest_scores.py
+  scripts/test_gk_paper_spec_facts.py
+  scripts/test_gk_branch_guard.py
+  scripts/test_gk_paper_spec_signals.py
+  scripts/test_gk_paper_spec_hedge.py
+  scripts/test_gk_plan_lint_venue.py
+  # 2026-12-23（对账 ECC-85CB0095D25E）：主树写面闸 / 池回收链进快跑门
+  scripts/test_hook_main_tree_git_gate.py
+  scripts/test_pre_tool_hook.py
+  scripts/test_hook_worktree_owner_gate.py
+  scripts/test_gk_worktree_pool.py
+  scripts/test_gk_worktree_reclaim.py
+  scripts/test_gk_worktree_reclaim_path_filter.py
+  scripts/test_gk_worktree_safety.py
+  scripts/test_gk_worktrees_extra.py
+  scripts/test_gk_sdk_r33.py
+  scripts/test_gk_sdk_gate_align.py
+  # 2026-12-23（全量红漂移对账）：这 7 套此前**不在**快跑门 ⟹ 「实现改了、测试没跟」可静默
+  #   累积到全量才爆（本轮实测 19 条 NEW 全出自这里）。锁进快跑门，漂移当轮即红。
+  scripts/test_gk_closeout_order_branch.py
+  scripts/test_gk_doc_claims.py
+  scripts/test_gk_tamper_detect.py
+  scripts/test_gk_model_shelf.py
+  scripts/test_gk_py_argv_inject.py
+  scripts/test_oss_scrub.py
+  scripts/test_red_runtime_scenarios.py
+  # 2026-12-23（测试统一中台）：中台契约 + 「pytest 必须走中台」闸
+  scripts/test_gk_test_gate.py
+  scripts/test_hook_test_gate.py
+  # 2026-12-23（ECC-CB6714E69884）：worktree+branch 原子绑定 + 属主校验
+  scripts/test_gk_state_binding.py
 )
 smoke_run=()
 smoke_missing=()

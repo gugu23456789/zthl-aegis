@@ -83,10 +83,10 @@ for each 节点事件 e ∈ E_node:
 - A3 谓词完备性：G 对同构失败形态封闭（名称精确匹配 + 文档分页读全标记）
 - A4 有界终止：C 单调递增（A1）→ 循环必然终止
 - A5 时间有界：T 单调流逝 → 节点必然自愈
-- A6 **可观测性（论文 A1 的 observability 谓词）**：每事件判定 v 写入观测链 —— **已实装**：`zthl/acp/amp.py`（规范层，`LogRecord` 对齐 ACPs v2.2.0 §5.1.2）+ `zthl/acp/amp_bridge.py`（采集层），六类日志分文件写 **`<仓>/.zthl/amp/*.log`**（7 天轮转；不跟 `Path.home()`，因 hook 由 `wsl bash` 以 root 启动）；hook 进程出口对**每次调用**写 `access`（`allow` / `block` / `error`，`GK_AMP=0` 或 `GK_ACCESS_LOG=0` 关闭），`_log_hook` 追加 `HOOK_LOG`，block 另落 `gate_data.hook_block_log`（TTL ring）。`message` 类为 seam（ZH3-H14d 前不产出）；**不部署官方 `monitor-server`**（零服务依赖），论文只要求 append-only log、**不要求 AMP**。
-- **A6 消费方（2026-10-26 收口）**：此前 AMP **无任何消费方**（叶子遥测，"判定⟺logged" 只有自证）⟹ 现由 `gk_self_check.py::check_amp_observability`（自检 #32）消费：schema 合规 FAIL + 新鲜度 >24h WARN；人工/审计面 = `scripts/gk_amp_query.py`。`access` 由 hook 实时写；`heartbeat`/`metrics`/`system`/`audit` 由 `scripts/gk_amp_collect.py` 采集（`audit` 以 journal 自然键幂等去重）。
+- A6 **可观测性（论文 A1 的 observability 谓词）**：每事件判定 v 写入观测链 —— **已实装**：`zthl/acp/amp.py`（规范层，`LogRecord` 对齐 ACPs v2.2.0 §5.1.2）+ `zthl/acp/amp_bridge.py`（采集层），六类日志分文件写 **`<仓>/.zthl/amp/*.log`**（7 天轮转；不跟 `Path.home()`，因 hook 由 `wsl bash` 以 root 启动）；hook 进程出口对**每次调用**写 `access`（`allow` / `block` / `error`，`GK_AMP=0` 或 `GK_ACCESS_LOG=0` 关闭），`_log_hook` 追加 `HOOK_LOG`，block 另落 `gate_data.hook_block_log`（TTL ring）。`message` 类已接线（2026-12-23 S4：从 `<state_dir>/_mail/` 会话间 mailbox 采集，幂等按消息 id）；**不部署官方 `monitor-server`**（零服务依赖），论文只要求 append-only log、**不要求 AMP**。
+- **A6 消费方（2026-10-26 收口）**：此前 AMP **无任何消费方**（叶子遥测，"判定⟺logged" 只有自证）⟹ 现由 `gk_self_check.py::check_amp_observability`（自检 #32）消费：schema 合规 FAIL + 新鲜度 >24h WARN；人工/审计面 = `scripts/gk_amp_query.py`。`access` 由 hook 实时写；`heartbeat`/`metrics`/`system`/`audit`/`message` 由 `scripts/gk_amp_collect.py` 采集（`audit` 以 journal 自然键幂等去重；`message` 取 mailbox 未过期消息按消息 id 幂等去重）。
 - A7 可逆性：节点副作用可回滚（前置补全/状态恢复）
-- A8 **残差收敛公理（Residual Convergence Axiom, RCA；论文 A2）**·元循环收敛性：节点**所属序列**的迭代终止**不**由节点内部计数保证（A4 不可上推）——势函数 `Φ_n = μ_n`（缺陷存量）；**判决量 = stock 比 `r̂ = (μ_N/μ_0)^{1/N}`**（相邻轮 `μ_n/μ_{n−1}` 的几何均值；`a_n` 按 `fid` 去重）；`r̂ < 1` ⟹ 几何收敛（`N* = ⌈ln(μ̂₀/μ_tgt)/ln(1/r̂)⌉` 有限；噪声区间 `N*_hi = N*(r̂+δ)`，`δ = GK_CONV_DELTA = 0.1`）；`r̂ ≥ 1` ⟹ `N* = ∞`（自锁）⟹ 须**外部熔断**（冻结扩张 `b→0` + 预算闸门）。**A8 与 A4 对偶**（节点层 ⟷ 序列层）。**判据量唯一 = `r̂`（stock 轴）；`r_n = b_n/a_n`（flow 比）已弃用、禁作判决量**（二者在真实 journal 上可给出相反结论，F-REV-62）——**机制正本 = `references/convergence-evaluator.md` §2/§3**
+- A8 **残差收敛公理（Residual Convergence Axiom, RCA；论文 A2）**·元循环收敛性：节点**所属序列**的迭代终止**不**由节点内部计数保证（A4 不可上推）——势函数 `Φ_n = μ_n`（缺陷存量）；**判决量 = stock 比 `r̂ = (μ_N/μ_0)^{1/N}`**（相邻轮 `μ_n/μ_{n−1}` 的几何均值；`a_n` 按 `fid` 去重）；`r̂ < 1` ⟹ 几何收敛（`N* = ⌈ln(μ̂₀/μ_tgt)/ln(1/r̂)⌉` 有限；噪声区间 `N*_hi = N*(r̂+δ)`，`δ = GK_CONV_DELTA = 0.1`）；`r̂ ≥ 1` ⟹ `N* = ∞`（自锁）⟹ 须**外部熔断**（冻结扩张 `b→0` + 预算闸门）。**A8 与 A4 对偶**（节点层 ⟷ 序列层）。**判据量唯一 = `r̂`（stock 轴）；`r_n = b_n/a_n`（flow 比）已弃用、禁作判决量**（二者在真实 journal 上可给出相反结论，F-REV-62）——**机制正本 = `references/review-defense.md` §2/§3**
 
 > **A8 / RCA 性质（2026-09-13 写入，2026-09-14 命名；对齐 H-SLSN §4.3）**：对象层循环有内部上界（`C ≤ MAX`）；**序列层无内部计数器** ⟹ 有界终止只能是**条件性**的（外部势函数单调或熔断介入）。实证 = ember §17/§18 与 crossreview §13.3-§13.6 的 `r≈1` 不动点。俗称"反常积分公理"。属本体层变更，正式批准须走技能自维护序列（见 H-SLSN §4.3 门禁注记）。**2026-10-05 口径订正（flow→stock，人类显式授权）**：判决量由 `r_n = b_n/a_n`（flow 比）订正为 `r̂ = (μ_N/μ_0)^{1/N}`（stock 比）；本次**未**走 batch→质询→seal→adjudicate 序列（先例 = H-SLSN §4.3 的人类显式授权注记）。
 
@@ -136,7 +136,7 @@ for each 节点事件 e ∈ E_node:
 | **窄任务清单** | 本节点任务可拆分为可下发窄任务（≤1 子任务/agent） | 引导拆分（见 §4） |
 | **名称精确** | CLI 命令名/Skill 名与注册表一致（无旧名/歧义名） | 拦截 + 引导全名（H-SLSN `_HSLSN_LEGACY_NAMES`） |
 | **输入完整** | subagent read 大文档无 `[chars X-Y of Z]` 未读全标记残留 | 续读至无标记 |
-| **收敛预判**（迭代审查循环） | 进入**迭代审查循环**（6 臂质询 / 多轮 plan-refinement / R 复查）前，跑 `pre-check convergence --loop` 判 `r̂ ≥ r_min 连续 K 轮`（**A8/RCA**；判据单源 = `references/convergence-evaluator.md §5`） | `NO_CONVERGENCE` ⟹ **fail-loud 早停 + 转 M**（见 §2.3） |
+| **收敛预判**（迭代审查循环） | 进入**迭代审查循环**（6 臂质询 / 多轮 plan-refinement / R 复查）前，跑 `pre-check convergence --loop` 判 `r̂ ≥ r_min 连续 K 轮`（**A8/RCA**；判据单源 = `references/review-defense.md §5`） | `NO_CONVERGENCE` ⟹ **fail-loud 早停 + 转 M**（见 §2.3） |
 
 ---
 
@@ -200,7 +200,7 @@ for each 节点事件 e ∈ E_node:
 `bash gatekeeper-cli.sh pre-check convergence --loop --mu "<μ_1,μ_2,…>"`
 （或直调 `scripts/gk_convergence_evaluator.py loop`）。
 
-**判据（单源 = `references/convergence-evaluator.md §5`）**：`r̂ ≥ r_min 连续 K 轮`
+**判据（单源 = `references/review-defense.md §5`）**：`r̂ ≥ r_min 连续 K 轮`
 （`GK_CONV_R_MIN` 默认 **0.9** / `GK_CONV_K_ROUNDS` 默认 **2**）⟹ `verdict = NO_CONVERGENCE`。
 
 **D 降级（fail-loud）**：`NO_CONVERGENCE` ⟹ **早停**：落 `noconv:` finding（`gate_data.ecc_findings`）

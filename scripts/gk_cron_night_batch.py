@@ -101,15 +101,24 @@ def _arm_no_ask(deadline):
 
 
 def _temp_roots():
-    """临时件盘点根（本机 WSL + Windows 用户 Temp；去重、只取存在者）。"""
+    """临时件盘点根（本机 WSL + Windows 用户 Temp；去重、只取存在者）。
+
+    P2 #5（2026-11-18）：Windows 用户目录由 `user_home()` 的父目录派生（不再写死 `/mnt/c/Users`）。
+    """
     import tempfile
     cands = [tempfile.gettempdir(), os.environ.get("TEMP"), os.environ.get("TMP"),
              "/tmp", "/var/tmp"]
     try:
-        for u in os.listdir("/mnt/c/Users"):
-            cands.append(os.path.join("/mnt/c/Users", u, "AppData", "Local", "Temp"))
-    except OSError:
-        pass
+        from gk_host_paths import user_home as _uh
+        users_dir = os.path.dirname(_uh().replace("\\", "/"))
+    except Exception:  # noqa: BLE001 — 边界：派生失败则只保留 TEMP 兜底
+        users_dir = ""
+    if users_dir:
+        try:
+            for u in os.listdir(users_dir):
+                cands.append(os.path.join(users_dir, u, "AppData", "Local", "Temp"))
+        except OSError:
+            pass
     out = []
     for c in cands:
         if not c or not os.path.isdir(c):

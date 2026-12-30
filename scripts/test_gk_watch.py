@@ -18,6 +18,36 @@ sys.path.insert(0, str(Path(__file__).parent))
 import gk_watch as W  # noqa: E402
 
 
+def test_buddy_workbuddy_roots_and_private_deny(tmp_path, monkeypatch):
+    """对侧 = WorkBuddy（~/.workbuddy）；私有区不进快照；旧路径默认不纳入（2026-12-24 更正）。"""
+    home = tmp_path
+    wb = home / ".workbuddy"
+    (wb / "projects").mkdir(parents=True)
+    (wb / "projects" / "p.md").write_text("x", encoding="utf-8")
+    (wb / "auth").mkdir()
+    (wb / "auth" / "token.json").write_text("{}", encoding="utf-8")
+    (wb / "keyblob").write_text("k", encoding="utf-8")
+    (wb / "workbuddy.db").write_text("db", encoding="utf-8")
+    (home / ".codebuddy").mkdir()
+    (home / ".codebuddy" / "old.md").write_text("o", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("GK_WATCH_LEGACY_BUDDY", raising=False)
+
+    out = W._buddy(1, limit=50)
+    assert any(".workbuddy" in r for r in out["roots"]), out
+    rels = {str(h["path"]).replace("\\", "/") for h in out["recent"]}
+    assert any(r.endswith("projects/p.md") for r in rels), rels
+    assert not any("auth" in r for r in rels), rels
+    assert not any("keyblob" in r for r in rels), rels
+    assert not any(r.endswith(".db") for r in rels), rels
+    assert not any(".codebuddy" in r for r in out["roots"]), "遗留路径默认不纳入"
+    assert out["legacy_gated"] is True
+
+    monkeypatch.setenv("GK_WATCH_LEGACY_BUDDY", "1")
+    assert any(".codebuddy" in r for r in W._buddy(1)["roots"]), "显式 env 才纳入遗留路径"
+
+
 def _run(tmp_path, *extra):
     r = subprocess.run([sys.executable, str(Path(W.__file__)), "--skill-dir", str(tmp_path), *extra],
                        capture_output=True, text=True, timeout=120)

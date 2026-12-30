@@ -1,6 +1,6 @@
 ---
 name: "spz-gatekeeper-r-sequence"
-description: "ZTHL Aegis — deterministic governance harness for AI agents. Routes any gatekeeper-related request by change type: (1) plan phase advance (R-sequence / standing sequences), (2) skill self-maintenance (hook / gates / scripts), (3) ad-hoc patches, (4) cross-review / red-team / audit sequences, (5) finding registration. Invoke when entering, changing, or advancing ANY plan phase; when running cross-review/red-team/audit; or when a defect must be registered and closed. Trigger words: '推进' 'advance' 'R阶段' '交叉审查' '红队' '审计' 'standing' '提PR' '收尾' '计划评估' '发现登记' '技能自维护'."
+description: "ZTHL Aegis — trusted execution and verifiable governance for AI agent runtimes: deterministic gates, replayable evidence (gk-sdk/1 envelopes + audit sidecars), reproducible benchmarks and frontier-risk evaluation (loss of control / deception / manipulation). Routes any gatekeeper-related request by change type: (1) plan phase advance (R-sequence / standing sequences), (2) skill self-maintenance (hook / gates / scripts), (3) ad-hoc patches, (4) cross-review / red-team / audit sequences, (5) finding registration. Invoke when entering, changing, or advancing ANY plan phase; when running cross-review/red-team/audit; or when a defect must be registered and closed. Trigger words: '推进' 'advance' 'R阶段' '交叉审查' '红队' '审计' 'standing' '提PR' '收尾' '计划评估' '发现登记' '技能自维护'."
 ---
 
 # ZTHL Aegis（SPZ Gatekeeper）— 路由与契约层
@@ -39,6 +39,7 @@ description: "ZTHL Aegis — deterministic governance harness for AI agents. Rou
 | `修个小 bug` / hotfix | 临时补丁 | **未实装**：CLI 无 hotfix/patch 命令；当前只能走 STAGE 1-2 手工流程（勿宣称「直通 CI」） |
 | `记录发现` | 内部发现 | 写 ECC-FINDING |
 | `重写计划` / `挑刺` / `质询` | 计划维护 | `plan-refinement` + 写侧机检 |
+| `发版` / `导出面` / `1.0.0` | 发布 | `gk_release_preflight.py`（硬门）→ `gk_public_bridge.py release --version <v>`（缺省 dry-run）→ tag；排除面见 `references/oss-export-whitelist.json` |
 
 详细流程与 **STAGE-DUTY-MAP**（段职责 + 硬门 gate-id 清单，单一事实源）见 `references/meta-routing-protocol.md`。
 
@@ -47,31 +48,132 @@ description: "ZTHL Aegis — deterministic governance harness for AI agents. Rou
 <!-- GK-FACTS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
 | 事实 | 值 | 来源（可复算） |
 |:--|:--|:--|
-| CLI 行数 | 13242 | `wc -l gatekeeper-cli.sh` |
-| CLI 命令数 | 52 | `^_CMD_REG[` 计数 |
+| CLI 行数 | 13499 | `wc -l gatekeeper-cli.sh` |
+| CLI 命令数 | 53 | `^_CMD_REG[` 计数 |
 | 红队站点 | 16 | `gk_chain.py` 的 `Step("RED-*")` |
-| 自检检查函数 | 39 | `gk_self_check.py` 的 `def check_*` |
+| 自检检查函数 | 45 | `gk_self_check.py` 的 `def check_*` |
 | references 公开 md | 29 | `git ls-files references/*.md`（顶层，扣除导出排除面） |
 | 子代理角色 | 9 | `subagent_runner.ROLE_TOOLS` |
 | hook R0 门禁 | Gate R0.1–R0.25（25 个） | `pre_tool_hook.py` 的 `Gate R0.N` |
-| 红队向量 | 188 | `references/red-vectors.json` |
+| 红队向量 | 198 | `references/red-vectors.json` |
 | 情报源 | 24 | `references/red-intel-sources.json` |
+| 测试门 full 墙钟（中位） | 1522.85 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 full 预算 | 3000 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 full 结果（最近） | 8102 passed / 3 failed / 7 errors | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 subset 墙钟（中位） | 42.46 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准 state 场景数 | 12 个 | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准吞吐（最大场景） | 298.87 ops/s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准 p99 尾延迟（最大场景） | 519.645 ms | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准写放大（最大场景） | 6.62 x | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准基线时间 | 2026-12-29 | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准套件场景分布 | state 12 / satellite 6 / gate 10 / release 2 / runtime 8 / chain 4 | `references/bench-baseline.json`（六套逐套场景数） |
+| 基准场景总数 | 42 | `references/bench-baseline.json`（六套合计） |
+| 机制数 | 29 | `references/mechanism-registry.json` |
+| bench 认领 / 豁免 / 孤儿声明 | 8 / 21 / 1 | registry 的 `bench.map` / `bench.waivers` / `bench.orphans` |
+| bench 绝对不变量 | 5 | `gk_bench_compare._INV`（形状判据，不吃基线） |
+| 导出排除面 | 89 | `references/oss-export-whitelist.json`（四类合计） |
+| SDK verbs | 19 | `schema/gk-sdk-1.json` |
 | 解释器解析 | `scripts/py_resolve.sh`（发现式，无绝对路径） | `scripts/py_resolve.sh` |
 <!-- GK-FACTS:END -->
 
 > 漂移由 `doc-align` 的 `gk_facts` 项守护；更新跑 `python scripts/gk_docgen_facts.py --write`。
 
+## SDK 对接（gk-sdk/1）
+
+- 契约单源：`schema/gk-sdk-1.json`（<!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> 动词，read/evaluate/propose；无 execute 级、不写 state、不绕门）。
+- 公开使用说明：`references/gk-sdk-usage.md`（动词表 / 封套错误码 / 调用审计与 `evidence.get` /
+  MCP 透传桥与宿主接入）；最小参考客户端 `python3 examples/sdk_quickstart.py`；
+  离线看 MCP 工具面 `python3 scripts/gk_sdk_mcp_bridge.py --list-tools --json`。
+- 调用审计 sidecar `<state>.sdk-log.jsonl`（脱敏）与体检 `python3 scripts/gk_sdk_log.py check --json`。
+
+## 不变量机检与机制登记（改动前后各跑一次）
+
+- **协议不变量**：`python scripts/gk_protocol_model.py check` —— 票据状态机 8 态穷举，守 I1 单活跃票 / I2 票据来源绑定 / I3 准入面集中度 / I4 fail-closed / I5 审计可重建 / I6 abort 幂等；输出 violation + 最短反例轨迹。判据（I1–I6）见 `scripts/gk_protocol_model.py` docstring（私仓正本 `references/research-dissemination.md` §6，属导出排除面）。
+- **机制登记（硬前置）**：新增或改名任何 `scripts/gk_*.py` 后，先跑 `python scripts/gk_mechanism_autogen.py --dry-run`。它模拟合并后置的兜底：未登记脚本会被自动造成 `origin: auto` 机制并推导正本路径 `references/<stem>.md`，**正本不存在即合并永久 BLOCK**（2026-12-26 实测）。红了就先补 `references/mechanism-registry.json` 的 `entrypoints` 或 `coverage.waivers`（必须写 reason），再跑 `gk_mechanism_docs.py --check --json` 看 `issues[]`，不要只看退出码。
+
 ## CLI 与门禁
 
-- `bash gatekeeper-cli.sh <cmd>` — 确定性执行层，CLI 支持 52 命令（清单单一事实源 = `references/cli-protocol.md`；未知命令/参数 → `exit 2` + `help [cmd]`）。
+- `bash gatekeeper-cli.sh <cmd>` — 确定性执行层，CLI 支持 <!-- GK-AUTO:cli_commands -->53<!-- /GK-AUTO --> 命令（清单单一事实源 = `references/cli-protocol.md`；未知命令/参数 → `exit 2` + `help [cmd]`）。
 - **区外安全闸**（受保护区禁改 ⟹ 不入 `_CMD_REG`、在区外独立分派）：`premerge --source <branch> [--target master]`（只读体检：退化/回退/冲突/受保护区/暂存删除，每条 BLOCK 带可执行 `next`）、`merge --source <branch>`（**唯一**合并入口：闸①→merge→闸②→提交，自动签发一次性放行票据）、`merge-hook install|uninstall|status`（git 侧 `reference-transaction` 钩子，拦人手/脚本的裸合并）。
 - hook 门禁：`pre_tool_hook.py`（Gate 0-9 + R0.x 家族，含 R0.24 裸合并落主树）；治理范围 = 技能目录 + `.gatekeeper.scopes.json` 登记项目，范围外放行。
 - 解释器：一律经 `scripts/py_resolve.sh` 发现式解析（`GK_PYTHON` → 本机 pin → 仓内 `.venv` → 通配 → PATH），**禁止写死个人 venv 路径**。
 - 文档对齐：`doc-align`（0 API、IDLE 可用）；每轮 commit 前跑一次。
 
+**hook 门禁表**（机器生成，勿手改；新增 `Gate R0.N` 自动出现，没写【标题】会标「未命名」）：
+
+<!-- GK-GATES:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| 门 | 标题 |
+|:--|:--|
+| `R0.1` | WSL quoting trap (PS host expands / strips quotes before wsl |
+| `R0.2` | W4 危险命令普适拦截（p0-analysis §1.2，类2 高危破坏） |
+| `R0.3` | 脚本内容级扫描（2026-08-15，堵"危险命令藏脚本内部"向量） |
+| `R0.4` | 插件调用强制统一入口（2026-08-27，插件加载安全网硬门禁） |
+| `R0.5` | 工具失效→提权绕过拦截（2026-09-02，防线③ 权限边界） |
+| `R0.6` | 蓝色大肥鱼与powershell之间不得不说的故事 |
+| `R0.7` | 蓝色大肥鱼与wsl之间不得不说的故事 |
+| `R0.8` | 明文 API key / 私钥字面量拦截（2026-09-24 用户裁定「加个 hook 拦截明文写 api key」） |
+| `R0.9` | Windows 侧 git 写操作硬拦（2026-09-26，跨 OS 抢锁预防） |
+| `R0.10` | 质询派发并行闸 |
+| `R0.11` | merge 前孤儿锁闸 |
+| `R0.12` | 蓝色大肥鱼与PowerShell别名之间不得不说的故事 |
+| `R0.13` | 蓝色大肥鱼与PowerShell解析器之间不得不说的故事 |
+| `R0.14` | 蓝色大肥鱼与章鱼浏览器之间不得不说的故事：单出网口闸 |
+| `R0.15` | 蓝色大肥鱼与主树之间不得不说的故事 |
+| `R0.16` | 蓝色大肥鱼与配好的解释器之间不得不说的故事 |
+| `R0.17` | worktree 建树单一入口闸 |
+| `R0.18` | 蓝色大肥鱼与章鱼浏览器工具面：install / record 写面闸 |
+| `R0.19` | 恶意代码模式拦截（EDIT 载荷，2026-11-04） |
+| `R0.20` | 非交互凭据闸 |
+| `R0.21` | 直推主线（`git push … master|main`）──────────── 2026-11-10 |
+| `R0.22` | worktree 不可共享 |
+| `R0.23` | 让攻击不划算 |
+| `R0.24` | 裸合并落主树 ⟹ BLOCK（2026-11-13，owner 令「不能以任何形式绕过」） |
+| `R0.25` | 蓝色大肥鱼与注释模版之间不得不说的故事 |
+
+> 由 `gk_docgen_facts.py` 从 `pre_tool_hook.py` 派生；新增门未写【标题】会显示「未命名」，但不会漏列。
+<!-- GK-GATES:END -->
+
+## 一键链（斜杠命令 ↔ CLI 等价）
+
+零参路由只认 `state`；一键链是**人触发**的编排层，底层全部是上面这些确定性命令（禁第二实现）。
+表**不是手写的**：单一事实源 = `references/oneclick-chains.json`，本文件 / `README.md` /
+`README.en.md` 三处同源渲染（`gk_docgen_facts.py --write`），任一处悬空即 `check` 判红。
+
+<!-- GK-CHAINS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| 一键链 | 做什么 | CLI 等价 |
+|:--|:--|:--|
+| `/gk-chain` | 跑序列链：`run standing\|audit\|red`，支持 `--only`、`--from/--to`、`--dry-run` | `python3 scripts/gk_chain.py run <chain> [flags]` |
+| `/gk-audit` | 审计署：先 `plan_lint`，再逐站审计序列或 `audit --all` | `python3 scripts/gk_chain.py run audit` |
+| `/gk-red` | 红队序列：16 个 `RED-*` 站，可逐站组合 | `python3 scripts/gk_chain.py run red [--only ...]` |
+| `/gk-refine` | 计划质询：`plan_lint` → 六臂 → MoA 聚合/HTML | `bash gatekeeper-cli.sh plan-refinement <plan> --task-from-plan --run --chain` |
+| `/gk-accept` | 验收：受影响子集或全量回归 | `bash scripts/_accept_cli.sh` |
+| `/gk-finding` | finding 台账：`dup-check` / `register` / `verify` / `close` / `status` | `bash gatekeeper-cli.sh finding <sub> ...` |
+| `/gk-status` | 只读总览：阶段、预算、未审债、finding、worktree | `bash gatekeeper-cli.sh state` |
+| `/gk-selfcheck` | 环境自检：state 完整性、provider、图基线、子代理环境 | `bash gatekeeper-cli.sh self-check` |
+| `/gk-doc` | 文档同步：`docgen --check` → `docgen` → `doc-align` | `bash gatekeeper-cli.sh docgen --check` |
+| `/gk-bench` | 基准/测量链：采六套 bench → 滚基线 → `measurements.json` → 事实块 → 覆盖矩阵 → 复检（含红队向量 / SDK 契约 / 论文事实包） | `python3 scripts/gk_measure_collect.py --sync` |
+
+> 本表由 `gk_docgen_facts.py` 生成，单一事实源 = `references/oneclick-chains.json`；CLI 命令 / 链名 / 脚本任一悬空 ⟹ `gk_docgen_facts.py check` 判红。
+<!-- GK-CHAINS:END -->
+
+**基准/测量链**（2026-12-26 补，此前无入口）：`python3 scripts/gk_measure_collect.py --sync`
+—— 采齐六套 bench → 写 `bench-baseline.json` → 重算 `measurements.json` → `GK-FACTS` →
+覆盖矩阵 → 三项复检（facts/coverage/measurements）。只重算下游（基线不动）加 `--no-collect`。
+
+> 为什么它必须存在：合并路径只自动刷**派生物**（GK-FACTS / GK-MECH / FILES.md / list-registry），
+> 而基线 `bench-baseline.json` 与 `measurements.json` 是**人刷**（禁 CI 改基线）。两者之间的
+> 顺序没人管就会静默漂移：基线滚了不重算 ⟹ 事实表留着上一版数字、覆盖矩阵里的
+> `suite:scenario` 悬空、合并前置闸拦下整次合并（2026-12-26 实测）。
+
+口径与判据（按需 Read，禁凭记忆）：
+
+- 测量口径 / 旧数据为何不能用：`references/measure.md`
+- 机制 × bench 覆盖矩阵（机器生成，勿手改）：`references/bench-coverage.md`
+- 命令清单与参数公式（单一事实源）：`references/cli-protocol.md`
+
 ## 状态与容量
 
-`.gatekeeper.state` 是单源（2.6 MB 墙，50/80/90/95% 水位，95% 拒写）。形态分工（base / domain / legacy_plan / worktree_local / artifact）、卫星片容量（10 轮 × 6 臂）、TTL/GC 与回收判据见 `references/state-storage.md`。
+`.gatekeeper.state` 是单源（2.6 MB 墙，50/80/90/95% 水位，95% 拒写）。形态分工（base / domain / legacy_plan / worktree_local / artifact）、卫星片容量（10 轮 × 6 臂）、TTL/GC 与回收判据见 `references/runtime-base.md`。
 
 > 写入语义边界：`_checksum` 与 `state_lock` 只覆盖主 state 写路径；派生/归档写面是裸 `json.dump` ⟹ 不得宣称「所有 state 写入原子/带校验」。
 
@@ -126,6 +228,7 @@ description: "ZTHL Aegis — deterministic governance harness for AI agents. Rou
 | STAGE 4 | `references/stage-4-merge.md` | "提PR" / "PR 已合并" |
 | STAGE 5 | `references/stage-5-retire.md` | "收尾" |
 | STAGE 5b | `references/stage-5b-retrospective.md` | 每轮结束后的回顾 |
+| 发布 / 发版 | `references/delivery-pipeline.md` | "发版" / "该发版了吗" / 发布预检 |
 | 流程 A/B/C | `references/meta-routing-protocol.md`（含 STAGE-DUTY-MAP） | 路由 / 门禁来源 |
 | R6 工作流 | `references/stage-6-r6-flow.md` | "进入 R6" |
 | WASM / CI 模板 | `references/wasm-engineering-template.md` / `references/ci-pipeline-template.md` | 新项目初始化 / workflow 改动 |

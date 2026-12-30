@@ -1,0 +1,12 @@
+{
+  "family": "F-plan-gate-M",
+  "match": {"any": ["plm:M:"]},
+  "tier": 4,
+  "edit_quota": 10,
+  "allowed_paths": ["gatekeeper-cli.sh", "scripts/", "references/"],
+  "forbidden_paths": ["docs/", ".gitignore", "references/sdk-gap-waivers.json"],
+  "narrow_task_template": "修 {anchor}。\n\n**唯一落刀面 = 机制面（gatekeeper-cli.sh / scripts/ / references/）**。禁止改 `docs/`（含 `docs/plans/`、`docs/analysis/`）与 `.gitignore` —— 你只负责把 plan-gate M 类 finding 指出的机制缺陷（门禁/派发/链尾/花名册）修到可机检。\n\n## 落刀要求\n1. **红先**：先在对应测试文件补 HEAD 必红的失败用例（finding 摘要会点名测试；无点名则选相邻 test_gk_*.py 并在报告说明）；再改实现转绿。\n2. `gatekeeper-cli.sh` 的 `PROTECTED_REGION_START/END` 之间**禁改**（含 `_CMD_REG`）；只能挂既有命令或改区外分支。\n3. 不改变既有判据语义/默认行为（如默认关的开关不得静默改默认开）；新增可见性/提示必须走既有 `_gk_gate_note` 或 JSON 字段，禁新造输出协议。\n4. 改到 `scripts/gk_plan_lint.py` 入口语义时，**同一提交**同步 `references/plan-sdk.md`（否则 merge-gate 报正本未更新 WARN）。\n5. ⛔ 禁止放宽/删除既有断言；⛔ 禁止改他人正在改的 SDK/并发相关文件（若 finding 摘要点名的落点与并发工作重叠，停止并回报）。\n\n## 判据自检\n- 验收命令：{verify_cmd}\n- 判据自检：若修复涉及 `--run`/`--chain`/`--adjudicate` 行为，须跑一次真实 CLI 场景（含失败路径）并贴回输出；仅单测绿不算验收。",
+  "test_first": "scripts/test_gk_plan_refine_pw13.py（红先：先在对应 test_gk_*.py 补 HEAD 必红用例）",
+  "verify_cmd": "python3 scripts/gk_test_gate.py run --files scripts/test_gk_plan_lint_domain_gate.py scripts/test_gk_plan_refine_pw13.py scripts/test_gk_finding_accept_gate.py --json",
+  "affected_tests": ["scripts/test_gk_plan_lint_domain_gate.py", "scripts/test_gk_plan_refine_pw13.py", "scripts/test_gk_finding_accept_gate.py"]
+}

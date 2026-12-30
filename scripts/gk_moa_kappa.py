@@ -189,6 +189,63 @@ def estimate_p_tilt(samples, *, min_nonzero=3):
     return {"ok": True, "p_tilt": -slope, "n_points": len(with_events)}
 
 
+def _p_in_raw(sample):
+    """取 p_in 通道的原始计数（`channels.p_in` 优先，缺则 legacy 顶层 `cap/tilt`）。"""
+    ch = sample.get("channels") or {}
+    p = ch.get("p_in") or {}
+    return p.get("cap", sample.get("cap")), p.get("tilt", sample.get("tilt"))
+
+
+def kappa_report(samples, *, tier=None):
+    """论文口径的 κ 汇总（**单一实现**；parity 测试只认本函数）。
+
+    · tier 过滤：`s.get("tier", "standard") == (tier or "standard")`
+    · κ 走 `kappa_channels` 的 **p_in** 通道（与 `estimate_p_tilt` 同源）
+    · mean = 只在**该通道有值**的样本上平均；pooled = Σnum/Σden
+    · Wilson 95% 复用 `gk_phase_formats.wilson_ci`（禁第三份实现）
+    """
+    want = tier or "standard"
+    rows = [s for s in samples if s.get("tier", "standard") == want]
+    caps, tilts = [], []
+    cap_num = cap_den = tilt_num = tilt_den = 0
+    zero_tilt = 0
+    for s in rows:
+        cap_raw, tilt_raw = _p_in_raw(s)
+        cap, tilt = _ratio(cap_raw), _ratio(tilt_raw)
+        if cap is not None:
+            caps.append(cap)
+        if isinstance(cap_raw, (list, tuple)) and len(cap_raw) == 2 and cap_raw[1]:
+            cap_num += cap_raw[0]
+            cap_den += cap_raw[1]
+        if tilt is not None:
+            tilts.append(tilt)
+            if tilt == 0:
+                zero_tilt += 1
+        if isinstance(tilt_raw, (list, tuple)) and len(tilt_raw) == 2 and tilt_raw[1]:
+            tilt_num += tilt_raw[0]
+            tilt_den += tilt_raw[1]
+    report = {
+        "n_batches": len(rows),
+        "n_injections": cap_den,
+        "kappa_cap_mean": round(sum(caps) / len(caps), 4) if caps else None,
+        "kappa_cap_pooled": round(cap_num / cap_den, 4) if cap_den else None,
+        "kappa_tilt_mean": round(sum(tilts) / len(tilts), 4) if tilts else None,
+        "kappa_tilt_pooled": round(tilt_num / tilt_den, 4) if tilt_den else None,
+        "zero_tilt_batches": zero_tilt,
+        "p_tilt": estimate_p_tilt(rows),
+        "tier": want,
+    }
+    try:
+        from gk_phase_formats import wilson_ci
+        if cap_den:
+            report["kappa_cap_wilson"] = wilson_ci(cap_num, cap_den)
+        if tilt_den:
+            report["kappa_tilt_wilson"] = wilson_ci(tilt_num, tilt_den)
+    except Exception:  # noqa: BLE001 — 可选统计件缺失：不阻断汇总
+        pass
+    return report
+
+
 def phi(sample, n_events, *, p_tilt=None):
     """逐轮污染注入效应 `φ(κ, n) = (1 − κ_cap)·κ_tilt·n^(−p_tilt)`。"""
     cap, tilt = kappa(sample)

@@ -55,6 +55,14 @@ jobs:
         #   ① 浮动范围在 runner 上解析到 0.23.1，本地/生产是 0.22.0 ⟹ CI 测的 SDK ≠ 生产；
         #   ② 未钉的 pytest/cryptography/pip 都是投毒面（`PIP_ONLY_BINARY` 再挡 sdist 钩子）。
         run: python -m pip install --require-hashes -r requirements-ci.txt
+      - name: ensure ripgrep (rg)
+        # 公开 CI 的 ubuntu-24.04 镜像不保证带 rg；gatekeeper-cli.sh 只认可信绝对目录且缺位即
+        # fail-closed（DEP_MISSING），不装会让 smoke/venv/verify 的整批 CLI 用例假红。
+        run: |
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          fi
+          ( /usr/local/bin/rg -V 2>/dev/null || /usr/bin/rg -V 2>/dev/null || rg -V ) | head -1
       - name: smoke gate
         env:
           CI_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -135,6 +143,14 @@ jobs:
           . .venv/bin/activate
           test "$(command -v python)" = "$PWD/.venv/bin/python"
           python -c "import sys; print('prefix =', sys.prefix)"
+      - name: ensure ripgrep (rg)
+        # 公开 CI 的 ubuntu-24.04 镜像不保证带 rg；gatekeeper-cli.sh 只认可信绝对目录且缺位即
+        # fail-closed（DEP_MISSING），不装会让 smoke/venv/verify 的整批 CLI 用例假红。
+        run: |
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          fi
+          ( /usr/local/bin/rg -V 2>/dev/null || /usr/bin/rg -V 2>/dev/null || rg -V ) | head -1
       - name: smoke gate in venv
         env:
           CI_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -191,6 +207,43 @@ jobs:
           # 输入经 env 中转：禁止把 `inputs.*` 直接插进 run（模板注入）。
           PLAN: ${{ inputs.plan }}
         run: python scripts/gk_plan_lint.py "$PLAN"
+
+  sdk-contract:
+    # S4（2026-12-22，SDK 计划 §2 S4）：`gk-sdk/1` 契约漂移门。
+    # 判据：schema 结构/符号锚自检 + 四动词规范样例；**改坏响应键名 ⟹ 红**。
+    # R15 登记纪律：本 job 与 `scripts/ci_smoke.sh` 的 fast pytest 清单必须同步，
+    # 禁把手跑当门（未登记者只是手跑口径）。
+    name: sdk-contract (gk-sdk/1 drift gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install test deps
+        # 2026-12-30：本 job 跑 pytest 却没装依赖 ⟹ 公开 CI 恒红（No module named pytest）。
+        run: python -m pip install --require-hashes -r requirements-ci.txt
+      - name: ensure ripgrep (rg)
+        run: |
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          fi
+          ( /usr/local/bin/rg -V 2>/dev/null || /usr/bin/rg -V 2>/dev/null || rg -V ) | head -1
+      - name: sdk schema drift gate
+        run: python scripts/gk_sdk_schema.py --check
+      - name: sdk contract tests
+        shell: bash
+        # 2026-12-29：按**存在性**过滤（与 scripts/ci_smoke.sh 同款口径）——`test_gk_sdk_hedge_verbs.py`
+        #   属导出排除面（依赖私仓 gk_paper_spec.py）⟹ 公开树缺该文件，硬列会让公开 CI 收集即失败。
+        run: |
+          files=""
+          for f in scripts/test_gk_sdk_schema.py scripts/test_gk_sdk_gate_align.py scripts/test_gk_sdk_parity.py scripts/test_gk_sdk_propose.py scripts/test_gk_sdk_docs.py scripts/test_gk_sdk_limits.py scripts/test_gk_sdk_cli_parity.py scripts/test_gk_sdk_quickstart.py scripts/test_gk_sdk_isolation.py scripts/test_gk_sdk_review_aggregate.py scripts/test_gk_sdk_hedge_verbs.py scripts/test_gk_sdk_review_score.py scripts/test_gk_sdk_r33.py scripts/test_moa_essay_view.py; do
+            if [ -f "$f" ]; then files="$files $f"; else echo "(skip: not in this tree) $f"; fi
+          done
+          python -m pytest -q $files
 
   full:
     # 全量回归依赖 WSL/9p 语义、审计密钥与既有失败基线（_accept_baseline.txt 绑定解释器），

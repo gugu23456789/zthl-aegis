@@ -108,7 +108,7 @@ def test_cli_release_approve_requires_id(sf):
 
 
 # ── T5-a/T5-d（2026-10-06）：溯源 / 能力硬门 + 二阶（记忆）校验（XSPI 强化）──────
-# 依据 references/xspi-defense.md：检测不是安全边界，容器化（CaMeL/设计模式）才是 ⟹
+# 依据 references/review-defense.md：检测不是安全边界，容器化（CaMeL/设计模式）才是 ⟹
 #   不可信来源（聚合/散文 finding）未 declassify 不得到达后果性汇点（release/close/verify）。
 
 def test_default_provenance_is_trusted(sf):

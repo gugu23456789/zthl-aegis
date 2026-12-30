@@ -1,0 +1,96 @@
+{
+  "schema": "gk-oneclick-chains/1",
+  "what": "「一键链」的单一事实源：斜杠命令 → 作用（中/英）→ CLI 等价命令。消费方 = scripts/gk_docgen_facts.py 的 GK-CHAINS 生成块（SKILL.md / README.md / README.en.md 三份同源渲染），漂移或悬空引用由 gk_docgen_facts.py check 判红。",
+  "discipline": "新增一键链 = 本文加一条 + 底层命令必须已存在（CLI 命令须在 gatekeeper-cli.sh 的 _CMD_REG 里，链名须在 gk_chain.CHAINS 里，脚本路径须存在）；文档里禁手写第二份表 —— 否则就是「脚本实现了但文档没登记」或「文档写了但脚本没实现」的单边漂移。",
+  "chains": [
+    {
+      "slash": "/gk-chain",
+      "what_zh": "跑序列链：`run standing|audit|red`，支持 `--only`、`--from/--to`、`--dry-run`",
+      "what_en": "Run a sequence chain: `run standing|audit|red`, with `--only`, `--from/--to`, `--dry-run`",
+      "cmd": "python3 scripts/gk_chain.py run <chain> [flags]",
+      "required_flags": [],
+      "source": "scripts/gk_chain.py",
+      "chain_arg": "<chain>"
+    },
+    {
+      "slash": "/gk-audit",
+      "what_zh": "审计署：先 `plan_lint`，再逐站审计序列或 `audit --all`",
+      "what_en": "Audit bureau: `plan_lint` first, then the per-station audit sequence or `audit --all`",
+      "cmd": "python3 scripts/gk_chain.py run audit",
+      "required_flags": [],
+      "source": "scripts/gk_chain.py",
+      "chain_arg": "audit"
+    },
+    {
+      "slash": "/gk-red",
+      "what_zh": "红队序列：16 个 `RED-*` 站，可逐站组合",
+      "what_en": "Red-team sequence: the 16 `RED-*` stations, composable per station",
+      "cmd": "python3 scripts/gk_chain.py run red [--only ...]",
+      "required_flags": [],
+      "source": "scripts/gk_chain.py",
+      "chain_arg": "red"
+    },
+    {
+      "slash": "/gk-refine",
+      "what_zh": "计划质询：`plan_lint` → 六臂 → MoA 聚合/HTML",
+      "what_en": "Plan refinement: `plan_lint` → six arms → MoA aggregate/HTML",
+      "cmd": "bash gatekeeper-cli.sh plan-refinement <plan> --task-from-plan --run --chain",
+      "required_flags": ["--task-from-plan", "--run", "--chain"],
+      "forbidden_flags": ["--adjudicate", "--no-aggregate"],
+      "source": "gatekeeper-cli.sh",
+      "cli_cmd": "plan-refinement"
+    },
+    {
+      "slash": "/gk-accept",
+      "what_zh": "验收：受影响子集或全量回归",
+      "what_en": "Acceptance run: affected subset or full regression",
+      "cmd": "bash scripts/_accept_cli.sh",
+      "required_flags": [],
+      "source": "scripts/_accept_cli.sh"
+    },
+    {
+      "slash": "/gk-finding",
+      "what_zh": "finding 台账：`dup-check` / `register` / `verify` / `close` / `status`",
+      "what_en": "Finding ledger: `dup-check` / `register` / `verify` / `close` / `status`",
+      "cmd": "bash gatekeeper-cli.sh finding <sub> ...",
+      "required_flags": [],
+      "source": "gatekeeper-cli.sh",
+      "cli_cmd": "finding"
+    },
+    {
+      "slash": "/gk-status",
+      "what_zh": "只读总览：阶段、预算、未审债、finding、worktree",
+      "what_en": "Read-only overview: stage, budget, unaudited debt, findings, worktrees",
+      "cmd": "bash gatekeeper-cli.sh state",
+      "required_flags": [],
+      "source": "gatekeeper-cli.sh",
+      "cli_cmd": "state"
+    },
+    {
+      "slash": "/gk-selfcheck",
+      "what_zh": "环境自检：state 完整性、provider、图基线、子代理环境",
+      "what_en": "Environment self-check: state integrity, provider, graph baseline, subagent env",
+      "cmd": "bash gatekeeper-cli.sh self-check",
+      "required_flags": [],
+      "source": "gatekeeper-cli.sh",
+      "cli_cmd": "self-check"
+    },
+    {
+      "slash": "/gk-doc",
+      "what_zh": "文档同步：`docgen --check` → `docgen` → `doc-align`",
+      "what_en": "Documentation sync: `docgen --check` → `docgen` → `doc-align`",
+      "cmd": "bash gatekeeper-cli.sh docgen --check",
+      "required_flags": ["--check"],
+      "source": "gatekeeper-cli.sh",
+      "cli_cmd": "docgen"
+    },
+    {
+      "slash": "/gk-bench",
+      "what_zh": "基准/测量链：采六套 bench → 滚基线 → `measurements.json` → 事实块 → 覆盖矩阵 → 复检（含红队向量 / SDK 契约 / 论文事实包）",
+      "what_en": "Bench/measurement + mapping chain: collect six suites → roll baseline → `measurements.json` → fact blocks → coverage matrix → re-check (incl. red vectors / SDK contract / paper facts)",
+      "cmd": "python3 scripts/gk_measure_collect.py --sync",
+      "required_flags": ["--sync"],
+      "source": "scripts/gk_measure_collect.py"
+    }
+  ]
+}

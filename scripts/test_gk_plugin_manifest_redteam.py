@@ -52,6 +52,9 @@ def _base_manifest(**over):
         "disabled": False,
         "write": False,
         "undo": None,
+        # A4（2026-12-22 默认强制）：最小合法 manifest 也须带三项分值，否则用例会被
+        # 分值缺失这一条先拒，掩盖真正的攻击面断言。
+        "scores": {"quality": 3, "security": 3, "eval": 3},
     }
     m.update(over)
     return m

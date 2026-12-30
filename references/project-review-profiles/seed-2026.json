@@ -1,0 +1,133 @@
+{
+  "schema": "gk-project-review/1",
+  "program": "seed-2026",
+  "name": "青年开源专项基金种子计划（第二批）",
+  "version": "1.0.0",
+  "status": "frozen",
+  "frozen_at": "2026-11-26",
+  "source": "第二批评审结果.xlsx（123 项目 / 57 入选）",
+  "dimensions": [
+    {
+      "key": "tech",
+      "label": "技术价值",
+      "weight": 0.30,
+      "criteria": [
+        {"key": "depth", "label": "核心机制深度", "weight": 0.35, "checker": "technical_depth"},
+        {"key": "arch", "label": "架构/设计文档", "weight": 0.25, "checker": "architecture_docs"},
+        {"key": "tests", "label": "测试与 CI", "weight": 0.20, "checker": "tests_ci"},
+        {"key": "bench", "label": "基准/性能证据", "weight": 0.10, "checker": "benchmark_evidence"},
+        {"key": "sec", "label": "安全/红队/审计", "weight": 0.10, "checker": "security_posture"}
+      ]
+    },
+    {
+      "key": "feas",
+      "label": "可行性",
+      "weight": 0.25,
+      "criteria": [
+        {"key": "install", "label": "安装/快速开始", "weight": 0.35, "checker": "platform_install"},
+        {"key": "tests", "label": "测试与 CI", "weight": 0.20, "checker": "tests_ci"},
+        {"key": "demo", "label": "示例/演示", "weight": 0.20, "checker": "demo_examples"},
+        {"key": "release", "label": "发布/版本/许可证", "weight": 0.15, "checker": "release_discipline"},
+        {"key": "readme", "label": "README 完整度", "weight": 0.10, "checker": "readme_quality"}
+      ]
+    },
+    {
+      "key": "inf",
+      "label": "开源影响力",
+      "weight": 0.20,
+      "cap": {"max_score": 0.35, "when": "stars_lt_10_or_age_lt_30"},
+      "criteria": [
+        {"key": "metrics", "label": "外部指标", "weight": 0.60, "checker": "external_metrics"},
+        {"key": "readme", "label": "README/文档", "weight": 0.15, "checker": "readme_quality"},
+        {"key": "eco", "label": "集成/生态", "weight": 0.15, "checker": "ecosystem_integrations"},
+        {"key": "release", "label": "发布节奏", "weight": 0.10, "checker": "release_discipline"}
+      ]
+    },
+    {
+      "key": "com",
+      "label": "社区潜力",
+      "weight": 0.15,
+      "criteria": [
+        {"key": "files", "label": "社区文件", "weight": 0.40, "checker": "community_files"},
+        {"key": "roadmap", "label": "路线图/讨论", "weight": 0.30, "checker": "roadmap_discussions"},
+        {"key": "release", "label": "发布透明", "weight": 0.15, "checker": "release_discipline"},
+        {"key": "readme", "label": "贡献入口", "weight": 0.15, "checker": "readme_quality"}
+      ]
+    },
+    {
+      "key": "eco",
+      "label": "生态贡献",
+      "weight": 0.10,
+      "criteria": [
+        {"key": "integrations", "label": "可集成性", "weight": 0.60, "checker": "ecosystem_integrations"},
+        {"key": "standards", "label": "标准对齐", "weight": 0.20, "checker": "standards_alignment"},
+        {"key": "demo", "label": "示例/适配", "weight": 0.20, "checker": "demo_examples"}
+      ]
+    }
+  ],
+  "bands": [
+    {"min": 0, "label": "未达线"},
+    {"min": 50, "label": "接近未达"},
+    {"min": 66.5, "label": "基础线"},
+    {"min": 76, "label": "重点线"},
+    {"min": 85, "label": "头部"}
+  ],
+  "mechanism": {
+    "mode": "local_static",
+    "not_a_review_prediction": true,
+    "summary": "只测静态证据完整度：文档/测试/发布/社区/集成/外部指标是否存在且可验证；不判断技术新颖性，不替代评审。",
+    "scoring": "dimension_score = Σ(criterion_weight × checker_score)；points = dimension_score × dimension_weight × 100；total = Σpoints，再套封顶。",
+    "caps": [
+      {"if": "no README", "cap": 50},
+      {"if": "no tests/CI", "cap": 60},
+      {"if": "no LICENSE/release", "cap": 55}
+    ],
+    "dimension_caps": [
+      {"dimension": "inf", "max_score": 0.35, "when": "stars < 10 或 age < 30 天"}
+    ],
+    "checkers": {
+      "readme_quality": "README 是否存在、安装/快速开始/架构/许可证/demo 段、长度",
+      "architecture_docs": "architecture-overview / SKILL / CONVENTIONS / FILES / docs 数量",
+      "technical_depth": "scripts / monitor-schemas / references 的体量与 CLI 入口",
+      "tests_ci": "test_*.py 数量、CI workflow 数量、pytest 配置",
+      "benchmark_evidence": "bench/performance/baseline/soak 证据",
+      "security_posture": "SECURITY.md、红队/审计/威胁相关文件",
+      "platform_install": "install.sh / CLI / 依赖声明 / WSL+Windows 说明",
+      "demo_examples": "examples/demo/quickstart/截图",
+      "release_discipline": "LICENSE、RELEASE-NOTES、CHANGELOG",
+      "community_files": "CONTRIBUTING / CODE_OF_CONDUCT / issue+PR 模板 / SECURITY / MAINTENANCE",
+      "roadmap_discussions": "docs/plans、roadmap、贡献入口",
+      "ecosystem_integrations": "MCP/manifest/protocol/SDK/API/integration/examples",
+      "standards_alignment": "MCP/A2A/JSON-RPC/OpenAPI/AgentSkills/标准对齐",
+      "external_metrics": "stars/forks/contributors/age/releases（manifest 提供；缺失按保守值）"
+    },
+    "disclaimer": "静态分高 ≠ 评审分高。v0.9.1 人类评审 39，而当前版本的静态证据分另算；差异来自版本、证据完整度与评审判断三者，不能互相替代。"
+  },
+  "reference": {
+    "selected_floor": 66.5,
+    "selected_median": 76.0,
+    "selected_max": 94.0,
+    "capability_floor_55": 38.0,
+    "capability_median_55": 46.0,
+    "time_floor_45": 22.0,
+    "time_median_45": 31.0,
+    "positive_samples": [
+      {"name": "基于 KubeEdge 的边缘原生 AI 推理与异构算力编排", "score": 94.0, "band": "头部", "status": "重点级", "why": "全体最高分；技术+影响力双高"},
+      {"name": "UltraRAG", "score": 90.0, "band": "头部", "status": "重点级", "why": "高技术+高生态代表"},
+      {"name": "DataFlow", "score": 87.5, "band": "重点线", "status": "重点级", "why": "高可行+高影响代表"},
+      {"name": "StaffDeck", "score": 86.0, "band": "重点线", "status": "重点级", "why": "平台型/社区型代表"},
+      {"name": "SkillNet", "score": 77.0, "band": "重点线", "status": "重点级", "why": "中位附近入选代表"},
+      {"name": "DataMind", "score": 66.5, "band": "基础线", "status": "基础级", "why": "入选最低分；capability 42.5 / time 24"},
+      {"name": "MulimgViewer", "score": 67.5, "band": "基础线", "status": "重点级", "why": "capability 最低的入选样本（38/55），靠 time 拉回"}
+    ],
+    "negative_samples": [
+      {"name": "AgentOS", "score": 80.0, "band": "未入选但高分", "status": "未入选", "why": "高分未入选，说明不是纯按分数切"},
+      {"name": "Pero", "score": 73.0, "band": "未入选但高分", "status": "未入选", "why": "高于入选最低仍落选"},
+      {"name": "CyberGuard", "score": 68.0, "band": "接近线未入选", "status": "未入选", "why": "接近 cutoff 仍落选"},
+      {"name": "Morphz", "score": 67.5, "band": "接近线未入选", "status": "未入选", "why": "接近 cutoff 仍落选"},
+      {"name": "SkySheep", "score": 66.0, "band": "线下未入选", "status": "未入选", "why": "刚低于 cutoff"},
+      {"name": "ZTHL Aegis", "score": 39.0, "band": "未达线", "status": "未入选", "why": "早期版本；capability 26 / time 13"}
+    ],
+    "note": "正样本=入选项目，负样本=未入选项目；按分数段各取代表；只用于标定分数带，不作训练标签；入选并非纯按分数切。"
+  }
+}

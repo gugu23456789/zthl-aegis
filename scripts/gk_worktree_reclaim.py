@@ -686,7 +686,12 @@ def _sh_exists(p) -> bool:
 
 
 def dangling_extras(state_path: str) -> list:
-    """`worktrees_extra[]` 中**目录已不存在**的条目（悬空允许集）。只读。"""
+    """`worktrees_extra[]` 中**目录已不存在**的条目（悬空允许集）。只读。
+
+    2026-12-24：扫描面扩到历史副本 `gate_data.worktrees_extra`（原只看顶层 ⟹ 只残留在副本里
+    的悬空项永不告警；实测 `.../worktrees/spz-gatekeeper-r-sequence/spz` 长期留驻）。解绑走
+    单一写通路 `cmd_worktrees_extra`（已同步两层），故此处并集去重即可。
+    """
     if not state_path:
         return []
     try:
@@ -694,10 +699,22 @@ def dangling_extras(state_path: str) -> list:
             data = json.load(fh)
     except (OSError, ValueError):
         return []
-    v = data.get("worktrees_extra") if isinstance(data, dict) else None
-    if not isinstance(v, list):
+    if not isinstance(data, dict):
         return []
-    return [p for p in v if isinstance(p, str) and p and not _sh_exists(p)]
+    vals = []
+    for v in (data.get("worktrees_extra"),
+              (data.get("gate_data") or {}).get("worktrees_extra")
+              if isinstance(data.get("gate_data"), dict) else None):
+        if isinstance(v, list):
+            vals.extend(v)
+    seen, out = set(), []
+    for p in vals:
+        if not (isinstance(p, str) and p) or p in seen:
+            continue
+        seen.add(p)
+        if not _sh_exists(p):
+            out.append(p)
+    return out
 
 
 def _unbind_extras(state_path: str, paths) -> tuple:
@@ -956,7 +973,10 @@ def reclaim(main_repo: str, root: str, apply: bool = False, trash: str = "",
         _pdir = _wp.pool_dir(_pool_main, root) if root else None
         _pool_base = (_git(main_repo, "rev-parse", "HEAD")[1] or "").strip() or "HEAD"
         if _pdir is not None and _pdir.is_dir():
-            report["pool_sweep"] = _wp.sweep(_pool_main, root, baseline=_pool_base)
+            # 2026-12-23（F-A）：dry-run 必须**零写** —— 之前未透传 apply，sweep 恒执行，
+            #   实测 `--reclaim --branches --dry-run` 归档了 slot-0 并回收他人租约。
+            report["pool_sweep"] = _wp.sweep(_pool_main, root, baseline=_pool_base,
+                                             apply=apply)
         else:
             report["pool_sweep"] = {"ok": True, "reclaimed": 0, "kept": 0, "failed": 0}
     except Exception as _e:  # noqa: BLE001 — 边界：热池不可用不影响既有回收面

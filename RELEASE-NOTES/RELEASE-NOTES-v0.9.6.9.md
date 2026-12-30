@@ -44,6 +44,7 @@
 
 ## 已知限制
 
-- 排除面能力（`phase-probe`、`paper-review`）在公开包**不可用**，属发布面设计而非缺陷。
 - 信用分默认**只读观测**：N 门默认 advisory（`GK_CREDIT_FLOOR_ENFORCE=1` 才阻断）；
   outcome 后端需显式配置（`GK_AUDIT_OUTCOME_ENDPOINT`），未配置只返回 advisory。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

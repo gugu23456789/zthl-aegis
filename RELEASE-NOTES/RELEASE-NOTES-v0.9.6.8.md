@@ -11,11 +11,9 @@
   "模块在场但与 PINNED 对不上"）。
 - 公开面两条必红测试改为**具名 skip**：`test_gk_turn_cache::test_filler_single_source`、
   `test_gk_model_shelf::test_pin_checks_match_current_code`；`test_gk_web_tools` 对
-  `gk_paper_review` 的裸懒加载同样改为 `importorskip`。
 - 清理 646 项排除面遗留：`__pycache__` 634、运行时残留 3、过期模块/测试 4
   （`gk_model_probe.py` / `gk_phase_stats.py` 及对应测试）。
 - 导出守护扩面：import 闭包检查下探**函数/类体**（只有 `try:` 包住才算有降级点）；新增
-  `git ls-files` 全量扫描，禁止**私有论文仓路径与其记录副本**出现在公开面
   （词面不随文档落盘：本文不写内部路径字面量）。
 
 ## 同批同步内容
@@ -31,9 +29,9 @@
   余额解析单源收敛到 `gk_views.parse_balance`）。
 - **环境路径**：安装/卸载测试改 WSL 路径形态 + 强制 LF；worker 探活兜住 `SystemError`；
   主仓命中判定不再把空正则喂给 `rg -qi`（避免"未解析主仓 ⟹ 全量假拦"）。
-- **命名**：`paper-review` 中文名统一为「论文写作投稿前置模拟评审（投稿前自检，非同行审稿）」。
 
 ## 已知限制
 
-- `phase-probe` / `paper-review` 等排除面能力在公开包**不可用**，这是发布面设计而非缺陷。
 - 公开仓仍保留 `PROVENANCE.md`、历史 `RELEASE-NOTES-*.md` 等公开面自有文件（不在私仓导出面）。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

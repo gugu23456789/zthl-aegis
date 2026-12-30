@@ -36,47 +36,50 @@ def _write(d, name, content):
     return p
 
 
-def _tracked_true(d, rel):
-    return True
+def _tracked_legacy_only(d, subdirs=("scripts",)):
+    """只有 `scripts/gk_legacy.py` 已跟踪（其余按新增处理）。"""
+    return {"scripts/gk_legacy.py"}
 
 
-def _tracked_false(d, rel):
-    return False
+def _tracked_empty(d, subdirs=("scripts",)):
+    """全部未跟踪（新增）⟹ 空集合。"""
+    return set()
 
 
-def _tracked_none(d, rel):
+def _tracked_unavailable(d, subdirs=("scripts",)):
+    """git 不可用 ⟹ None（调用方按存量保守处理）。"""
     return None
 
 
 class TestPythonArgvInject:
     def test_new_injected_style_pass(self, skill_dir, monkeypatch):
         _write(skill_dir, "gk_new_ok.py", NEW_STYLE)
-        monkeypatch.setattr(sc, "_run_git_tracked", _tracked_false)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_empty)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "PASS", r
 
     def test_new_old_style_fail(self, skill_dir, monkeypatch):
         _write(skill_dir, "gk_new_bad.py", OLD_STYLE)
-        monkeypatch.setattr(sc, "_run_git_tracked", _tracked_false)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_empty)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "FAIL", r
         assert "main(argv=None)" in r["detail"]
 
     def test_legacy_tracked_old_style_warn(self, skill_dir, monkeypatch):
         _write(skill_dir, "gk_legacy.py", OLD_STYLE)
-        monkeypatch.setattr(sc, "_run_git_tracked", _tracked_true)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_legacy_only)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "WARN", r
         assert "存量" in r["detail"]
 
     def test_git_unavailable_conservative_warn(self, skill_dir, monkeypatch):
         _write(skill_dir, "gk_no_git.py", OLD_STYLE)
-        monkeypatch.setattr(sc, "_run_git_tracked", _tracked_none)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_unavailable)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "WARN", r  # git 不可用 → 全部按存量，不误拦
 
     def test_no_gk_files_pass(self, skill_dir, monkeypatch):
-        monkeypatch.setattr(sc, "_run_git_tracked", _tracked_false)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_empty)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "PASS", r
 
@@ -89,9 +92,6 @@ class TestPythonArgvInject:
         _write(skill_dir, "gk_new_bad.py", OLD_STYLE)     # untracked → 违规
         _write(skill_dir, "gk_new_ok.py", NEW_STYLE)
 
-        def _mixed(d, rel):
-            return "legacy" in rel
-
-        monkeypatch.setattr(sc, "_run_git_tracked", _mixed)
+        monkeypatch.setattr(sc, "_git_tracked_set", _tracked_legacy_only)
         r = sc.check_python_argv_inject(skill_dir)
         assert r["status"] == "FAIL" and r["legacy"] == 1, r

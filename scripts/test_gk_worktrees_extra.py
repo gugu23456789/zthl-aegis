@@ -158,3 +158,44 @@ def test_arm20c_reclaim_keeps_existing_extras(tmp_path):
     assert r.returncode == 0, r.stderr[-300:]
     extra = json.loads(st.read_text(encoding="utf-8")).get("worktrees_extra", [])
     assert len(extra) == 1 and extra[0].endswith("alive_wt"), f"存在项被误清：{extra}"
+
+
+# ── 2026-12-24：`gate_data.worktrees_extra` 历史副本收口（对齐 / 拒写 / 悬空并查）──────
+
+def test_arm21a_unbind_syncs_gate_data_legacy_copy(tmp_path):
+    """unbind 须同时清 `gate_data.worktrees_extra` 同项（只残留在副本里的项现在也清得掉）。"""
+    d = {"stage": "ECO-EDIT", "r_phase": "R1", "worktree": "", "worktrees_extra": [],
+         "gate_data": {"worktrees_extra": ["/mnt/c/x/gone_spz"]}}
+    st = tmp_path / ".gatekeeper.state"
+    st.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8", newline="\n")
+    j = _json(_run("worktrees-extra", str(st), "unbind", "/mnt/c/x/gone_spz"))
+    assert j.get("ok") and j.get("changed"), j
+    after = json.loads(st.read_text(encoding="utf-8"))
+    assert after.get("worktrees_extra") == []
+    assert (after.get("gate_data") or {}).get("worktrees_extra") == [], after
+
+
+def test_arm21b_set_nested_denies_gate_data_worktrees_extra(tmp_path):
+    """负臂：`set-nested gate_data.worktrees_extra` 必须 fail-loud（原判据只拦顶层）。"""
+    st = _state(tmp_path)
+    j = _json(_run("set-nested", str(st), "gate_data.worktrees_extra", "[]"))
+    assert j.get("ok") is not True, f"set-nested gate_data.worktrees_extra 未被拒：{j}"
+
+
+def test_arm21c_update_gate_data_denies_worktrees_extra(tmp_path):
+    """负臂：`update-gate-data {"worktrees_extra": [...]}` 必须 fail-loud。"""
+    st = _state(tmp_path)
+    j = _json(_run("update-gate-data", str(st), '{"worktrees_extra": ["/mnt/c/x/junk"]}'))
+    assert j.get("ok") is not True, f"update-gate-data worktrees_extra 未被拒：{j}"
+
+
+def test_arm21d_dangling_extras_scans_gate_data_copy(tmp_path):
+    """悬空扫描须并查 `gate_data.worktrees_extra`（原只读顶层 ⟹ 副本悬空项永不告警）。"""
+    sys.path.insert(0, str(SCRIPTS))
+    import gk_worktree_reclaim as R  # noqa: E402
+    d = {"worktree": "", "worktrees_extra": [],
+         "gate_data": {"worktrees_extra": [str(tmp_path / "missing_copy")]}}
+    st = tmp_path / ".gatekeeper.state"
+    st.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8", newline="\n")
+    got = R.dangling_extras(str(st))
+    assert any(str(x).endswith("missing_copy") for x in got), got

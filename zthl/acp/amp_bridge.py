@@ -11,7 +11,7 @@
 | metrics | access 窗口汇总（原计划指向 `gk_worker` 线程池 → 实测 0 调用点，改用可观测的 access 面）| `metrics()` |
 | audit | `<state>.finding-journal.jsonl` 裁决事件 + `human_resolutions` | `audit()` |
 | system | 自检 FAIL/WARN（运行环境与关联服务状态，自由格式） | `system()` |
-| message | AIP 消息净化（`message_guard.py`）+ H14d 路由 | `message()` —— **seam，ZH3 前不产出** |
+| message | 会话间 mailbox（`<state_dir>/_mail/`，`gk_session_mail`） | `message()` + `collect_message()`（S4，2026-12-23） |
 
 纪律：本模块只**读**既有事实源，不新建第二事实源（对齐 H3 设计第 3 条）。
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -193,11 +194,36 @@ def system(self_check: Optional[dict] = None) -> Optional[dict]:
     }
 
 
-# ── message（seam）────────────────────────────────────────────────────────────
-def message(*_args, **_kwargs) -> None:
-    """`MessageBody` 采集**未接线**：AIP 消息面 = 计划 ZH3-H14d（`message_guard.py` +
-    消息路由）。此前 AIP 消息不存在 ⟹ 恒 `None`，避免产出幻影记录（H14f 接线点）。"""
-    return None
+# ── message（S4 接线：会话间 mailbox → MessageBody）───────────────────────────
+def message(msg: Any) -> Optional[dict]:
+    """一条 mailbox 消息 → `MessageBody` 采集记录（非消息 / 缺 id|type ⟹ `None`，不造幻影）。"""
+    if not isinstance(msg, dict):
+        return None
+    mid = str(msg.get("id") or "").strip()
+    mtype = str(msg.get("type") or "").strip()
+    if not mid or not mtype:
+        return None
+    body = {
+        "messageId": mid,
+        "from": str(msg.get("from") or ""),
+        "to": str(msg.get("to") or ""),
+        "type": mtype,
+        "priority": str(msg.get("priority") or "p2"),
+        "thread": str(msg.get("thread") or ""),
+        "body": str(msg.get("body") or "")[:4000],
+    }
+    reply = msg.get("reply_to")
+    if reply:
+        body["replyTo"] = str(reply)
+    attrs = {"zthl.mail.type": mtype, "zthl.mail.priority": body["priority"]}
+    if body["thread"]:
+        attrs["zthl.mail.thread"] = body["thread"]
+    out = {"log_type": "message", "body": body, "attributes": attrs,
+           "correlation_id": mid}
+    ts = msg.get("ts")
+    if isinstance(ts, str) and "T" in ts:
+        out["timestamp"] = ts
+    return out
 
 
 def read_journal(state_file: str, limit: int = 0) -> list:
@@ -262,9 +288,58 @@ def collect_audit(state_file: str, *, dry_run: bool = False) -> dict:
     return {"ok": True, "added": added, "skipped": skipped, "journal": f"{state_file}.finding-journal.jsonl"}
 
 
+def existing_message_keys(log_dir: Optional[Path] = None) -> set:
+    """已落盘的 message 记录 id（`correlationId` 或 `body.messageId`；幂等去重键）。"""
+    root = Path(log_dir) if log_dir else amp.amp_dir()
+    keys = set()
+    try:
+        lines = (root / "message.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return keys
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        mid = r.get("correlationId") or (r.get("body") or {}).get("messageId")
+        if mid:
+            keys.add(str(mid))
+    return keys
+
+
+def collect_message(state_file: str, *, dry_run: bool = False,
+                    now: Optional[float] = None) -> dict:
+    """把 mailbox 未过期消息写成 AMP `message` 记录（按消息 id 幂等；只读消息面）。"""
+    try:
+        scripts = Path(__file__).resolve().parent.parent.parent / "scripts"
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import gk_session_mail as _mail  # noqa: PLC0415
+    except Exception as e:  # noqa: BLE001 — 采集层不可用 ⟹ 显式报告，不崩
+        return {"ok": False, "error": "gk_session_mail unavailable: %s" % type(e).__name__,
+                "added": 0, "skipped": 0}
+    sf = str(state_file or ".gatekeeper.state")
+    seen = existing_message_keys()
+    added = skipped = 0
+    for m in _mail.all_messages(sf, now=now):
+        mid = str(m.get("id") or "")
+        if not mid or mid in seen:
+            skipped += 1
+            continue
+        kw = message(m)
+        if kw is None:
+            skipped += 1
+            continue
+        if not dry_run:
+            amp.emit(**kw)
+        added += 1
+    return {"ok": True, "added": added, "skipped": skipped,
+            "mail_root": str(_mail.mail_root(sf))}
+
+
 def collect_all(state_file: str, self_check: Optional[dict] = None,
                 window_minutes: int = 5) -> dict:
-    """一次性采集 heartbeat / metrics / audit / system（message 为 seam，不产出）。"""
+    """一次性采集 heartbeat / metrics / audit / system / message。"""
     out: dict[str, Any] = {}
     hb = amp.emit(**heartbeat(self_check))
     out["heartbeat"] = bool(hb)
@@ -276,6 +351,6 @@ def collect_all(state_file: str, self_check: Optional[dict] = None,
     sysrec = system(self_check)
     out["system"] = bool(sysrec and amp.emit(**sysrec))
     out["audit"] = collect_audit(state_file)
-    out["message"] = None       # seam：ZH3-H14d
+    out["message"] = collect_message(state_file)
     out["dir"] = str(amp.amp_dir())
     return out

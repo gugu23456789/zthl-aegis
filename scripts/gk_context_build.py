@@ -90,7 +90,7 @@ def build(skill, state_file, out_file) -> dict:
     red_attacks = os.path.join(skill, "scripts", "_red_attacks.py")
     if os.path.exists(red_attacks):
         try:
-            r = subprocess.run(["python3", red_attacks, "all"], capture_output=True,
+            r = subprocess.run([sys.executable, red_attacks, "all"], capture_output=True,
                                text=True, timeout=30, cwd=skill)
             if r.returncode == 0:
                 red = json.loads(r.stdout)

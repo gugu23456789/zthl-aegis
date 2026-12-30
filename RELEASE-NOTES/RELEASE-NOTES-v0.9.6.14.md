@@ -33,8 +33,6 @@
 ### 文档
 
 - 插件段新增「源码仓库」列，并把公开面口径改为「只自带 1 个加载器」；`git-workflow` 与
-  `paper-review` 一样改为**载体缺失即不登记**。
-- 新增「单人部署形态：不假装存在第二个机构」，与 **OPCAP（人轴）** 组成「形态 + 度量」两半论证。
 - `credit-economy.md` 新增 §0「为什么要显式建模」：表外负债 ↔ 隐式状态、化债 ↔ 显式账本。
 - `superagent-comparison.md` 按 `dsh-superagent-prototype` 一手材料重写（五原语 / Mandate /
   accept mode / attention budget / 30 分钟上限 / OS 用户全权），并附**更正记录**说明上一版三处错误。
@@ -59,3 +57,5 @@
 
 - `zthl-bashpy-migrate` **0.4.0**：`verify` 支持产物对比（归一化器按 `module:function` 注入）、
   `audit` 支持挂载仓库级断言（`--mount`，以退出码为准）。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

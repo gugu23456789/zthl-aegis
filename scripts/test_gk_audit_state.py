@@ -623,8 +623,9 @@ class TestRunAll:
         # （2026-09-02 HOOK-05/06 + hook_block_log；E21 branch_cleaned、E22 ci_green 收窄产出范围；
         #  2026-11-11 Phase 4g AUDIT-COST 动态攻防面防退化 +8；
         #  2026-11-11 SELF-05 cron dead-man switch +1；违约→额度银行只读投影 +1）
-        assert r["audit_summary"]["total_fields"] >= 57
-        assert r["domains"] == ["state", "hint", "self", "hook", "red", "cost"]
+        # 2026-12-29：+ sdk 域 6 项（AUDIT-SDK：契约自检/能力覆盖/分派等价/证据回环/桥派生/降级显式）
+        assert r["audit_summary"]["total_fields"] >= 63
+        assert r["domains"] == ["state", "hint", "self", "hook", "red", "cost", "sdk"]
 
 
 # ---------------------------------------------------------------------------

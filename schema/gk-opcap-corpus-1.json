@@ -1,0 +1,47 @@
+{
+  "schema": "gk-opcap-corpus/1",
+  "notes": "OPCAP 语料契约（2026-12-25）。把「一批真实评审记录」变成**可复算**的观测面：档案只声明契约（列映射、维度上限、评委列、假设断言）与快照（行数/档位分布/文件哈希），全部事实由检查器从 CSV 现算，禁手写数字。用途：给 OPCAP 的人轴测量提供 n，而不是引用一句「我们有 123 个项目」。",
+  "registry_path": "references/opcap/corpus.json",
+  "checker": "scripts/gk_opcap_corpus.py",
+  "required": [
+    "schema",
+    "corpus",
+    "source",
+    "dimensions",
+    "reviewers",
+    "result_column",
+    "tiers",
+    "snapshot",
+    "assumptions",
+    "observed_at"
+  ],
+  "corpus_fields": {
+    "title": "语料名称",
+    "venue": "评审主体（社区/机构）",
+    "batch": "批次说明",
+    "unit": "分析单元（project | submission | case）"
+  },
+  "source_fields": {
+    "path": "相对仓根的 CSV 路径",
+    "sha256": "文件哈希（防止「同一路径、内容已换」的静默漂移）",
+    "bytes": "字节数",
+    "encoding": "读取编码（本语料为 utf-8-sig，含 BOM）"
+  },
+  "dimensions": "列名 → 满分上限（分数列，逐列不得超上限）",
+  "reviewers": "评委分列名清单（缺格允许，但必须计数）",
+  "result_column": "档位列名",
+  "tiers": "档位 → 排序权重（越大越优），用于单调性检查",
+  "snapshot": "快照：行数 / 已计分行数 / 噪声行数 / 档位分布；与现算不一致 = 漂移",
+  "assumptions": {
+    "_说明": "每条假设都必须被数据复算：声明为 true 而被证伪 = 错误；声明为 false 而不再成立 = 提示（假设已过时）。这是防「假绿」的核心 —— 不允许把未验证的直觉当契约。",
+    "final_equals_dim_sum": "最终分是否恰等于各维之和（tolerance 由 tolerance 字段给）",
+    "tier_is_function_of_total": "档位是否是最终分的纯函数（若为 false，检查器会报告档位与分数的重叠区间）",
+    "reviewer_columns_independent": "评委列是否两两独立（重复列 = 数据完整性问题）"
+  },
+  "rules": {
+    "no_network": "检查器只读本地 CSV，不联网、不改语料。",
+    "noise_rows": "非项目行（子表头/空行）必须显式计数并排除，不得静默丢弃 —— 静默丢弃会让「n=123」这种数字无法复算。",
+    "tolerance": "求和容差默认 0（精确相等）；浮点误差场景由档案显式放宽，不得默认放宽。",
+    "staleness": "observed_at 受 ttl_days 约束：语料来源若更新（新批次），必须重新观察并更新快照。"
+  }
+}

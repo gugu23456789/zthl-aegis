@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """收敛评估器（**质询轮次循环早停**编排层）。
 
-**单一事实源 = `references/convergence-evaluator.md`**（机制正本，**禁放 docs/plans** —— 该目录不开源）。
+**单一事实源 = `references/review-defense.md`**（机制正本，**禁放 docs/plans** —— 该目录不开源）。
 本模块是 `gk_convergence_estimator.py`（数学核：`rates`/`mu_series`/`stock_ratio`/`n_star`/`evaluate`/`gate`）
 之上的**薄编排**：只负责「逐轮 stock 比 + 末尾 K 轮滞回 ⟹ NO_CONVERGENCE 早停 + 转 M」，
 **不重写任何公式** —— `r̂` 一律 `estimator.stock_ratio`（架构 A，用户 2026-10-05 裁定）。

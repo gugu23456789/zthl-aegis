@@ -179,7 +179,7 @@ class TestReadGuardSingleSource:
     # ── 前置实测（F1 裁定表 #1 kill switch）：scope 生效后 reporter 是否被误挡 ──
     @pytest.mark.parametrize("path", [
         "docs/plans/2026-07-26-zthl-harness-adapter-plan.md",
-        "references/plan-writing-safety-net.md",
+        "references/plan-sdk.md",
     ])
     def test_reporter_reads_bridge_docs_plans_without_false_block(self, path):
         """**前置实测**：`reporter`（`ROLE_ALLOWED_REGIONS` 仅 `evidence`）经 `read_repo(repo=bridge)`

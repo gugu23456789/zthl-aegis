@@ -40,7 +40,15 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-DEFAULT_PUBLIC_DIR = os.environ.get("GK_PUBLIC_DIR", r"<home>\zthl-aegis-public")
+# 2026-12-29：原默认写死「某台机器的用户目录 + zthl-aegis-public」（用户名/机器硬编码）⟹ 走
+#   单一事实源 `gk_host_paths.user_home()`（换用户/换机器自洽）；宿主形态不可判时退回 ~。
+try:
+    from gk_host_paths import user_home as _user_home
+
+    _DEFAULT_PUBLIC_DIR = os.path.join(_user_home(), "zthl-aegis-public")
+except Exception:  # noqa: BLE001
+    _DEFAULT_PUBLIC_DIR = os.path.join(os.path.expanduser("~"), "zthl-aegis-public")
+DEFAULT_PUBLIC_DIR = os.environ.get("GK_PUBLIC_DIR", _DEFAULT_PUBLIC_DIR)
 LINE_FILE = os.path.join(ROOT, "docs", "oss", "release-line.json")
 VERSION_RE = re.compile(r"^v\d+(\.\d+){1,4}$")
 REMOTE_ALLOW = [p for p in os.environ.get("GK_PUBLIC_REMOTE_ALLOW", "github.com/").split(",") if p]
@@ -77,10 +85,16 @@ def _clean_env(extra=None):
 
 
 def _run(cmd, cwd=None, env=None, timeout=900):
-    """跑子进程；返回 (rc, stdout, stderr)。env ⟹ 在净化后的 env 上叠加。"""
+    """跑子进程；返回 (rc, stdout, stderr)。env ⟹ 在净化后的 env 上叠加。
+
+    编码：显式 UTF-8 + `errors=replace`（P2，2026-11-18）。病象：Windows 原生解释器默认
+    locale 解码，`git` 输出的 UTF-8 中文（提交信息/tag 注解）触发 `UnicodeDecodeError`
+    ⟹ reader 线程异常、`stderr=None` ⟹ 调用方 `err[-300:]` 崩成 `TypeError`（原生回归 2 红）。
+    """
     e = _clean_env(env)
     try:
-        p = subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
         return p.returncode, p.stdout, p.stderr
     except (OSError, subprocess.SubprocessError) as ex:  # noqa: BLE001 — 边界：统一 fail-loud
         return 127, "", str(ex)
@@ -107,12 +121,15 @@ _GW_NATIVE_MARK = 'timeout "$timeout" git push "$push_url" "$branch"'
 
 
 def _gw_candidates():
-    out = []
-    out += [
-        os.path.expanduser("~/.codebuddy/skills/git-workflow/scripts/git-workflow.sh"),
-        "<home>/.trae/skills/git-workflow/scripts/git-workflow.sh",
-        r"<home>\.trae\skills\git-workflow\scripts\git-workflow.sh",
-    ]
+    """git-workflow 脚本候选（P2 #3，2026-11-18：去 `HP` 硬编码，改由 `user_home()` 派生）。"""
+    out = [os.path.expanduser("~/.codebuddy/skills/git-workflow/scripts/git-workflow.sh")]
+    try:
+        from gk_host_paths import user_home as _uh, win_abs_to_wsl as _w2w, wsl_to_win as _w2win
+        _u = _uh()
+        out.append(_w2w(_u) + "/.trae/skills/git-workflow/scripts/git-workflow.sh")
+        out.append(_w2win(_w2w(_u)) + "/.trae/skills/git-workflow/scripts/git-workflow.sh")
+    except Exception:  # noqa: BLE001 — 边界：单文件调用兜底（不阻断检测）
+        out.append(os.path.expanduser("~/.trae/skills/git-workflow/scripts/git-workflow.sh"))
     w = shutil.which("git-workflow")
     if w:
         out.append(w)
@@ -337,8 +354,12 @@ def release(version, public_dir=DEFAULT_PUBLIC_DIR, notes="", apply=False, push=
         # ② 过滤导出（单一事实源 = oss_scrub）
         if exporter is None:
             exporter = _run
-        rc, out, err = exporter([sys.executable, os.path.join(private_repo, "scripts", "oss_scrub.py"),
-                                 "export", "--out", tmp], cwd=private_repo)
+        export_cmd = [sys.executable, os.path.join(private_repo, "scripts", "oss_scrub.py"),
+                      "export", "--out", tmp]
+        terms = os.path.join(private_repo, "docs", "oss", "forbidden-terms.txt")
+        if os.path.isfile(terms):
+            export_cmd += ["--forbidden-terms", terms]
+        rc, out, err = exporter(export_cmd, cwd=private_repo)
         rep["export_rc"] = rc
         rep["export_tail"] = (out or err).strip().splitlines()[-3:]
         if rc != 0:
@@ -375,11 +396,15 @@ def release(version, public_dir=DEFAULT_PUBLIC_DIR, notes="", apply=False, push=
         pub_head = _git_out(public_dir, "rev-parse", "HEAD")
         rep["private_commit"] = priv_head
         rep["public_commit"] = pub_head
-        # ⑤ 双 annotated tag（同名）
-        rc, _, err = _git(public_dir, "tag", "-a", version, "-m", "%s（源 %s）" % (title, priv_head[:8]))
+        # ⑤ 双 annotated tag（同名）—— 与 commit 同身份（Windows 原生无全局 git identity 时
+        #   annotated tag 仍需 committer，实测 `fatal: unable to auto-detect email address`）。
+        _id = ("-c", "user.name=" + os.environ.get("GK_PUBLIC_AUTHOR_NAME", "zthl-release"),
+               "-c", "user.email=" + os.environ.get("GK_PUBLIC_AUTHOR_EMAIL", "release@local"))
+        rc, _, err = _git(public_dir, *_id, "tag", "-a", version, "-m",
+                          "%s（源 %s）" % (title, priv_head[:8]))
         if rc != 0:
             return _fail("PUBLIC_TAG_FAILED", "公开仓打 tag 失败", err[-300:])
-        rc, _, err = _git(private_repo, "tag", "-a", version, "-m",
+        rc, _, err = _git(private_repo, *_id, "tag", "-a", version, "-m",
                           "%s（公开 %s）" % (title, pub_head[:8]))
         if rc != 0:
             return _fail("PRIVATE_TAG_FAILED", "私仓打 tag 失败（公开仓已提交/tag，需人工核对）",

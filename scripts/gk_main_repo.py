@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import gk_host_paths as _host_paths  # 路径形态归一单源（禁本文件再实现第二份）
+
 
 def _abs(p) -> str:
     p = str(p or "").strip().replace("\\", "/")
@@ -45,31 +47,25 @@ def _from_meta(plan_file: str) -> str:
 
 
 def _wslpath(flag: str, p: str) -> str:
-    try:
-        out = subprocess.run(["wslpath", flag, p], capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return ""
+    """**转发** `gk_host_paths.wslpath`（唯一 spawn 点，单一事实源）。
+
+    2026-12-27（R5 收口）：原此处自带一份 `subprocess.run(["wslpath", …], timeout=5)`，
+    与 `gk_gitnexus._to_win` 的另一份（timeout=10）平行维护 ⟹ 同一语义两处超时/回落策略。
+    """
+    return _host_paths.wslpath(flag, p)
 
 
 def _to_wsl(p: str) -> str:
-    """已是 WSL 形态（以 `/` 开头）⟹ 原样返回；仅 Windows 形态才过 wslpath。
+    """**转发** `gk_host_paths.to_wsl`（`wslpath -u` 优先、已是 `/` 形态原样）。
 
-    2026-10-31 实测：本机 `wslpath -u /tmp/x` 会误返回 `/mnt/c/tmp/x`，故必须先判形态。
+    2026-10-31 实测：本机 `wslpath -u /tmp/x` 会误返回 `/mnt/c/tmp/x`，故形态判定在单源里做。
     """
-    if p.startswith("/"):
-        return p
-    return _wslpath("-u", p) or p
+    return _host_paths.to_wsl(p)
 
 
 def _to_win(p: str) -> str:
-    w = _wslpath("-w", p)
-    if w:
-        return w.replace("\\", "/")
-    m = re.match(r"^/mnt/([A-Za-z])/(.*)$", p)
-    return ("%s:/%s" % (m.group(1).upper(), m.group(2))) if m else ""
+    """**转发** `gk_host_paths.to_win`（`wslpath -w` 优先 → `/mnt/<d>/` 字符串反解 → ""）。"""
+    return _host_paths.to_win(p)
 
 
 def resolve(state_file: str = "", plan_file: str = "", cwd: str = "", env=None) -> dict:

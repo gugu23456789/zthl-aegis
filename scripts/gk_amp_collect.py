@@ -8,7 +8,7 @@
     metrics   ← `amp/access.log` 窗口汇总
     audit     ← `<state>.finding-journal.jsonl`（幂等：已入账的自然键跳过）
     system    ← 自检 FAIL/WARN（自由格式 body）
-    message   ← seam（ZH3-H14d 前不产出）
+    message   ← `<state_dir>/_mail/` 会话间 mailbox（S4，幂等按消息 id）
 
 用法：
     python3 scripts/gk_amp_collect.py                      # 全部可采集类
@@ -48,8 +48,8 @@ def _self_check(state_file: str, skill_dir: str):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="AMP 采集（六类日志 → ~/.zthl/amp）")
-    ap.add_argument("--types", default="heartbeat,metrics,audit,system",
-                    help="逗号分隔：heartbeat,metrics,audit,system（message 为 seam）")
+    ap.add_argument("--types", default="heartbeat,metrics,audit,system,message",
+                    help="逗号分隔：heartbeat,metrics,audit,system,message")
     ap.add_argument("--state-file", default=os.environ.get("STATE_FILE", ""))
     ap.add_argument("--skill-dir", default=str(_ROOT))
     ap.add_argument("--window", type=int, default=5, help="metrics 窗口（分钟）")
@@ -87,12 +87,16 @@ def main(argv=None):
         out["records"] = built
         if "audit" in types:
             out["audit"] = amp_bridge.collect_audit(args.state_file, dry_run=True)
+        if "message" in types:
+            out["message"] = amp_bridge.collect_message(args.state_file, dry_run=True)
     else:
         out["written"] = {}
         for t, kw in built.items():
             out["written"][t] = bool(amp.emit(**kw))
         if "audit" in types:
             out["audit"] = amp_bridge.collect_audit(args.state_file)
+        if "message" in types:
+            out["message"] = amp_bridge.collect_message(args.state_file)
 
     print(json.dumps(out, ensure_ascii=False, indent=2) if args.json
           else json.dumps(out, ensure_ascii=False))

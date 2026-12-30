@@ -22,6 +22,7 @@
 import hashlib
 import json
 import os
+import threading
 
 # 官方 V4.1 tokenizer 缺省缓存位（`gk_model_shelf.py refresh` 写入；env 可覆盖）。
 TOKENIZER_ENV = "GK_TOKENIZER_JSON"
@@ -29,7 +30,7 @@ DEFAULT_TOKENIZER_PATH = os.path.expanduser(
     "~/.cache/gk-tokenizer/deepseek-v4.1-flash/tokenizer.json")
 # transformers 回退路径的模型标识（1017 换代；与 gk_model_shelf.PINNED 同步）。
 HF_MODEL_ID = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
-_TOK = {"key": None, "obj": None}
+_TOK = {"key": None, "obj": None, "tiktoken_blocked": False}
 
 
 def _tool_fields(t):
@@ -138,6 +139,37 @@ def tokenizer_status():
             "reason": "no tokenizer backend (gk tokenizer.json / tiktoken / transformers)"}
 
 
+def load_tiktoken_encoding():
+    """有界装载 `cl100k_base`（单源）：本地缓存缺失时 tiktoken 会**无超时联网下载** BPE ⟹ 挂死。
+
+    2026-12-03：与 `token_length` 同源处置 —— `GK_TOKENIZER_TIMEOUT_S`（默认 5s）超时 ⟹
+    `None` 并置 `tiktoken_blocked`（本进程内不再重试）；调用方按缺观测处理（禁回退 `len`）。
+    并发实测（`gk_bench_relevance` 976s vs 单跑 0.25s）即此路径。
+    """
+    if _TOK.get("tiktoken_blocked"):
+        return None
+    import tiktoken
+    box = {}
+
+    def _load():
+        try:
+            box["enc"] = tiktoken.get_encoding("cl100k_base")
+        except Exception:  # noqa: BLE001 — 装载失败按缺观测
+            pass
+
+    th = threading.Thread(target=_load, daemon=True)
+    th.start()
+    try:
+        wait_s = float(os.environ.get("GK_TOKENIZER_TIMEOUT_S", "5") or "5")
+    except (TypeError, ValueError):
+        wait_s = 5.0
+    th.join(wait_s)
+    if th.is_alive():
+        _TOK["tiktoken_blocked"] = True
+        return None
+    return box.get("enc")
+
+
 def token_length(text):
     """token 数；无 tokenizer ⟹ `None`（缺观测量，禁回退 `len(text)`）。"""
     st = tokenizer_status()
@@ -153,8 +185,8 @@ def token_length(text):
                 _TOK["key"] = key
             return len(_TOK["obj"].encode(str(text)).ids)
         if st["backend"] == "tiktoken":
-            import tiktoken
-            return len(tiktoken.get_encoding("cl100k_base").encode(str(text)))
+            enc = load_tiktoken_encoding()
+            return None if enc is None else len(enc.encode(str(text)))
         if st["backend"] == "transformers":
             from transformers import AutoTokenizer
             tok = AutoTokenizer.from_pretrained(HF_MODEL_ID)

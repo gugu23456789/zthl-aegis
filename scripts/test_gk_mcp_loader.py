@@ -195,4 +195,33 @@ def test_tools_flag_rejected_outside_connect(tmp_path):
         == L._EXIT_MANIFEST
 
 
+# ── ⑤ gk-sdk 工具名白名单自动派生（2026-12-27）────────────────────────────────
+def test_sdk_read_tools_derived_from_schema():
+    """gk_* 白名单自 schema verbs 派生（双向一致；禁手写第二份清单，防 schema 增删漂移）。"""
+    import gk_sdk_schema as S
+    verbs = S.load_schema().get("verbs") or {}
+    derived = L.sdk_read_tools()
+    expect = {"gk_" + v.replace(".", "_") for v, spec in verbs.items()
+              if str((spec or {}).get("tier") or "") != "execute"}
+    assert derived == expect and derived, derived
+    assert L.STATIC_READ_TOOLS.isdisjoint(derived), "gk_* 不得再手写进静态名单"
+    assert L.READ_TOOLS == L.STATIC_READ_TOOLS | derived
+    assert all(L.classify_tool(t) == "read" for t in sorted(derived))
+
+
+def test_sdk_read_tools_fail_closed_when_schema_unreadable(monkeypatch):
+    """schema 不可读/形态非法 ⟹ 派生空集（gk_* 全未登记 ⟹ 默认拒，不猜）；execute 级不入白名单。"""
+    import gk_sdk_schema as S
+    monkeypatch.setattr(S, "load_schema", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
+    assert L.sdk_read_tools() == frozenset()
+    monkeypatch.setattr(S, "load_schema", lambda *a, **k: {"verbs": {"x.y": {"tier": "read"}, "bad": []}})
+    assert L.sdk_read_tools() == frozenset()
+    monkeypatch.setattr(S, "load_schema", lambda *a, **k: {
+        "verbs": {"x.y": {"tier": "read"}, "z.exec": {"tier": "execute"}}})
+    assert L.sdk_read_tools() == frozenset({"gk_x_y"})
+    # classify_tool 消费的是 READ_TOOLS：派生为空时 gk_* 必须默认拒（返回 None）
+    monkeypatch.setattr(L, "READ_TOOLS", frozenset())
+    assert L.classify_tool("gk_state_get") is None
+
+
 

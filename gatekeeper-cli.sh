@@ -3840,15 +3840,16 @@ except Exception: print("")' 2>/dev/null)
         read -r _budget_remaining _b_ctx_max _b_ctx_used <<<"$_b_ctx" || true
       fi
       _b_ctx_used="${_b_ctx_used:-0}"
-      # ── 单文件硬上限（REV-23；owner 2026-10-23 裁定 A + N=10）────────────────────────
+      # ── 单文件硬上限（REV-23；owner 2026-10-23 裁定 A；N=16，2026-12-27 owner 裁定由 10 调至 16）────────────
       #   病象：计费按「唯一改动文件」去重 ⟹ 反复改**同一**文件只把 `cost` 抬到 2（T4′），**无上限**；
       #     而「改崩」最典型的形态恰恰是同文件反复落刀（加价拦不住：额度还够就一直改）。
       #   判据单源 = `gk_budget_ledger.file_cap_flag`（只读）：同 path 自**最近一次 verify** 以来的
       #     编辑数 ≥ N ⟹ **BLOCK**（不是加价）。verify = 销账（先证明没改崩再继续），与 T6 同一信号源。
-      #   kill switch：`GK_EDIT_FILE_CAP=0` 关；`GK_EDIT_FILE_CAP=<n>` 覆盖 N（默认 10）。
+      #   kill switch：`GK_EDIT_FILE_CAP=0` 关；`GK_EDIT_FILE_CAP=<n>` 覆盖 N（默认 16，
+      #     须与 `gk_budget_ledger.FILE_EDIT_CAP` 同步）。
       #   ⚠ 判据故障 ⟹ **放行**（fail-open，与 T4′ 同纪律：判据异常不得把合法编辑拦死）。
       #   ⚠ 本块在 PROTECTED_REGION::gate 内 —— owner 裁定 A（行级 WARN + 留痕）已授权。
-      local _fcap_n="${GK_EDIT_FILE_CAP:-10}" _fcap_json="" _fcap_cnt=""
+      local _fcap_n="${GK_EDIT_FILE_CAP:-16}" _fcap_json="" _fcap_cnt=""
       if [ "$_fcap_n" != "0" ]; then
         _fcap_json=$(python3 "$SKILL_DIR/scripts/gk_budget_ledger.py" file-cap \
                        --state "$STATE_FILE" --path "$real_path" \
@@ -4172,7 +4173,7 @@ print(json.dumps(_ctx, ensure_ascii=False))' 2>>"$GK_DBG_LOG" || echo "$merged_c
 }
 
 # ---------- plan-lint（计划写入安全网 PW-SN 确定性机检）----------
-# Refs: references/plan-writing-safety-net.md（七轨对位表机检列）
+# Refs: references/plan-sdk.md（七轨对位表机检列）
 # 对计划文档做确定性机检：锚点可解 / 假设编号唯一 / 新开关全仓可查 / 消费者数
 # 一致 / 判据含可执行命令 / 连续编号块唯一。级别 high|medium|info。
 # 退出码：0=无 high/medium（info 不计）；1=有；2=用法错误。
@@ -5512,7 +5513,12 @@ print('true' if task_in_pipeline(os.environ.get('STATE_FILE',''), os.environ.get
     # 2026-08-15: subagent 输出可见性 — 全量 ECC JSON + 可读双盲评分报告落盘
     # （主 agent 校验审核 + 用户直接评分，消除黑盒）。此前仅 stdout + subagent_history 截断摘要。
     if [ -n "$subagent_out" ]; then
-      local sub_out_dir="${SKILL_DIR}/docs/analysis/subagent"
+      # 2026-12-24（实测残留）：落点可被 `GK_SUBAGENT_REPORT_DIR` 覆盖。病象 = 测试用**桩派发**
+      #   （`SUAGENT_PYTHON=stub`，桩只 echo `STUB_CALLED`）时，报告被写进**真仓**
+      #   `docs/analysis/subagent/` 留下 0 字节 `.md` + `STUB_CALLED` `.json`，被
+      #   `doc-align::subagent_unlogged` 判 FAIL（实测 12 份，4 轮派发 × 3 文件）。
+      #   默认值不变 ⟹ 生产路径零行为变更；测试侧须显式指向临时目录（隔离测试面）。
+      local sub_out_dir="${GK_SUBAGENT_REPORT_DIR:-${SKILL_DIR}/docs/analysis/subagent}"
       mkdir -p "$sub_out_dir" 2>/dev/null
       local sub_out_file="${sub_out_dir}/${subagent_id}.json"
       local sub_report_file="${sub_out_dir}/${subagent_id}.md"
@@ -7430,16 +7436,17 @@ cmd_doc_align() {
 # Refs: 多会议评审准则档案（按 venue 归档，档案随私仓保留）—— 轨道政策
 # 单一事实源内置于 gk_paper_review.py。产出"添加/补充什么才能提高接收概率"的缺口清单 + 接收概率。
 # --local 0 API 确定性缺口扫描；--subagent 深度评审（自动解析 GATEKEEPER_API_KEY/DEEPSEEK_API_KEY）。
-# Usage: paper-review --venue <venue-id> [--track <track-id>] --papers-dir <dir> [--local|--subagent|--pc-sim [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-rebuttal FILE] [--pc-out PREFIX]]
+# Usage: paper-review --venue <venue-id> [--track <track-id>] --papers-dir <dir> [--prior-dir <dir>] [--local|--subagent|--pc-sim [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-random-extreme] [--pc-seed N] [--pc-rebuttal FILE] [--pc-out PREFIX]]
 # 唯一调用公式见 usage；未知参数 → exit 2 + usage。
 cmd_paper_review() {
-  local venue="" track="" papers_dir="" mode="" camera_ready="" repo="" status=""
-  local pc_role="" pc_ac_from="" pc_extreme="" pc_rebuttal="" pc_out=""
+  local venue="" track="" papers_dir="" mode="" camera_ready="" repo="" status="" prior_dir="" paper_year=""
+  local pc_role="" pc_ac_from="" pc_extreme="" pc_random_extreme="" pc_seed="" pc_rebuttal="" pc_out=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --venue) venue="${2:-}"; shift 2 2>/dev/null || shift ;;
       --track) track="${2:-}"; shift 2 2>/dev/null || shift ;;
       --papers-dir) papers_dir="${2:-}"; shift 2 2>/dev/null || shift ;;
+      --prior-dir) prior_dir="${2:-}"; shift 2 2>/dev/null || shift ;;
       --repo) repo="${2:-}"; shift 2 2>/dev/null || shift ;;
       --local) mode="--local"; shift ;;
       --subagent) mode="--subagent"; shift ;;
@@ -7451,12 +7458,17 @@ cmd_paper_review() {
       # 2026-10-23：极端轮次（污染台账口径）从 CLI 露出——此前只存在于脚本 argparse，
       # 技能入口不可见 ⟹ 极端测试的机制等于没沉淀进插件。
       --pc-extreme) pc_extreme="--extreme"; shift ;;
+      # 2026-12-16：随机极端评分模式（标准样本 = 典型极端评审分布：1/5、3/3、3/3、6/2）。
+      --pc-random-extreme) pc_random_extreme="--random-extreme"; shift ;;
+      --pc-seed) pc_seed="${2:-}"; shift 2 2>/dev/null || shift ;;
       --pc-rebuttal) pc_rebuttal="${2:-}"; shift 2 2>/dev/null || shift ;;
       --pc-out) pc_out="${2:-}"; shift 2 2>/dev/null || shift ;;
       --camera-ready) camera_ready="--camera-ready"; shift ;;
+      --backtest) mode="--backtest"; shift ;;
+      --paper-year) paper_year="${2:-}"; shift 2 2>/dev/null || shift ;;
       --status) status="1"; shift ;;
       *)
-        echo "{\"ok\":false,\"error\":\"unknown arg: $1\",\"exit_code\":2,\"usage\":\"paper-review --venue fse|www [--track T] --papers-dir <dir> [--repo ALIAS] [--local|--subagent|--pc-sim] [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-rebuttal FILE] [--pc-out PREFIX] [--camera-ready] [--status]\",\"next\":\"bash gatekeeper-cli.sh help paper-review\"}"
+        echo "{\"ok\":false,\"error\":\"unknown arg: $1\",\"exit_code\":2,\"usage\":\"paper-review --venue <venue-id> [--track T] --papers-dir <dir> [--prior-dir DIR] [--repo ALIAS] [--local|--subagent|--pc-sim|--backtest [--paper-year Y]] [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-random-extreme] [--pc-seed N] [--pc-rebuttal FILE] [--pc-out PREFIX] [--camera-ready] [--status]\",\"next\":\"bash gatekeeper-cli.sh help paper-review\"}"
         return 2 ;;
     esac
   done
@@ -7469,7 +7481,7 @@ cmd_paper_review() {
     return $?
   fi
   if [ -z "$venue" ] || [ -z "$papers_dir" ]; then
-    echo '{"ok":false,"error":"usage: paper-review --venue fse|www [--track T] --papers-dir <dir> [--local|--subagent|--pc-sim] [--status]","exit_code":1}'
+    echo '{"ok":false,"error":"usage: paper-review --venue <venue-id> [--track T] --papers-dir <dir> [--prior-dir DIR] [--local|--subagent|--pc-sim] [--status]","exit_code":1}'
     return 1
   fi
   # 基础加载安全网（2026-08-29 bashpy 协议统一应用）：漏/误/错加载 → exit 2 + 明确错误码
@@ -7479,21 +7491,28 @@ cmd_paper_review() {
   case "$load_src" in
     builtin|dev) : ;;
     tampered|missing|error)
-      python3 "$SKILL_DIR/scripts/gk_json.py" build ok=false error="paper-review 加载安全网拦截: source=$load_src（$(echo "$load_json" | python3 "$SKILL_DIR/scripts/gk_json_utils.py" field detail --default '' 2>/dev/null)）" exit_code=2 usage="paper-review --venue fse|www [--track T] --papers-dir <dir> [--local|--subagent]"
+      python3 "$SKILL_DIR/scripts/gk_json.py" build ok=false error="paper-review 加载安全网拦截: source=$load_src（$(echo "$load_json" | python3 "$SKILL_DIR/scripts/gk_json_utils.py" field detail --default '' 2>/dev/null)）" exit_code=2 usage="paper-review --venue <venue-id> [--track T] --papers-dir <dir> [--local|--subagent]"
       return 2 ;;
   esac
   [ -z "$mode" ] && mode="--local"
   # --pc-role/--pc-ac-from/--pc-extreme/--pc-rebuttal/--pc-out 只在 --pc-sim 派发面
   # 有意义（与 monitor 的 flag 同用门同款：禁静默）。
   if [ "$mode" != "--pc-sim" ] && { [ -n "$pc_role" ] || [ -n "$pc_ac_from" ] \
-      || [ -n "$pc_extreme" ] || [ -n "$pc_rebuttal" ] || [ -n "$pc_out" ]; }; then
-    echo '{"ok":false,"error":"--pc-role/--pc-ac-from/--pc-extreme/--pc-rebuttal/--pc-out 仅与 --pc-sim 同用","exit_code":2,"usage":"paper-review --venue www --track T --papers-dir <dir> --pc-sim [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-rebuttal FILE] [--pc-out PREFIX]"}'
+      || [ -n "$pc_extreme" ] || [ -n "$pc_random_extreme" ] || [ -n "$pc_seed" ] \
+      || [ -n "$pc_rebuttal" ] || [ -n "$pc_out" ]; }; then
+    echo '{"ok":false,"error":"--pc-role/--pc-ac-from/--pc-extreme/--pc-random-extreme/--pc-seed/--pc-rebuttal/--pc-out 仅与 --pc-sim 同用","exit_code":2,"usage":"paper-review --venue www --track T --papers-dir <dir> --pc-sim [--pc-role R] [--pc-ac-from JSON] [--pc-extreme] [--pc-random-extreme] [--pc-seed N] [--pc-rebuttal FILE] [--pc-out PREFIX]"}'
+    return 2
+  fi
+  if [ -n "$pc_seed" ] && [ -z "$pc_random_extreme" ]; then
+    echo '{"ok":false,"error":"--pc-seed 仅与 --pc-random-extreme 同用","exit_code":2,"usage":"paper-review --venue www --track T --papers-dir <dir> --pc-sim --pc-random-extreme [--pc-seed N]"}'
     return 2
   fi
   local args=(--venue "$venue" --papers-dir "$papers_dir" "$mode")
   [ -n "$track" ] && args+=(--track "$track")
   [ -n "$camera_ready" ] && args+=("$camera_ready")
   [ -n "$repo" ] && args+=(--repo "$repo")
+  [ -n "$prior_dir" ] && args+=(--prior-dir "$prior_dir")
+  [ -n "$paper_year" ] && args+=(--paper-year "$paper_year")
   # 2026-10-21：PC 定向模拟派发（0 state 写入；key 解析与 --subagent 同源）
   if [ "$mode" = "--pc-sim" ]; then
     API_KEY=""
@@ -7506,6 +7525,8 @@ cmd_paper_review() {
     [ -n "$pc_role" ] && pcargs+=(--role "$pc_role")
     [ -n "$pc_ac_from" ] && pcargs+=(--ac-from "$pc_ac_from")
     [ -n "$pc_extreme" ] && pcargs+=("$pc_extreme")
+    [ -n "$pc_random_extreme" ] && pcargs+=("$pc_random_extreme")
+    [ -n "$pc_seed" ] && pcargs+=(--seed "$pc_seed")
     [ -n "$pc_rebuttal" ] && pcargs+=(--rebuttal-file "$pc_rebuttal")
     [ -n "$pc_out" ] && pcargs+=(--out "$pc_out")
     [ -n "$camera_ready" ] && pcargs+=("$camera_ready")
@@ -7516,7 +7537,7 @@ cmd_paper_review() {
   if [ "$mode" = "--subagent" ]; then
     # 深度评审基础加载安全网：key 缺失 → exit 2 + 明确错误码与正确调用方式
     API_KEY=""
-    _resolve_api_key || { echo '{"ok":false,"error":"subagent 深度评审需要 API key（GATEKEEPER_API_KEY / DEEPSEEK_API_KEY）","exit_code":2,"usage":"paper-review --venue fse|www --papers-dir <dir> --subagent"}'; return 2; }
+    _resolve_api_key || { echo '{"ok":false,"error":"subagent 深度评审需要 API key（GATEKEEPER_API_KEY / DEEPSEEK_API_KEY）","exit_code":2,"usage":"paper-review --venue <venue-id> --papers-dir <dir> --subagent"}'; return 2; }
     _validate_api_key "$API_KEY" || { echo '{"ok":false,"error":"API key 无效（空/含空白/过短）","exit_code":2}'; return 2; }
     _resolve_provider_config
     # 2026-08-29 安全网漏洞修复（用户质询"目录被清空=危险命令拦截失败？加载安全网失效了？"）：
@@ -8502,10 +8523,11 @@ cmd_state_patch() {
   #   （「隔离只产不消」的一半根因）。
   # 形态约束：`_CMD_REG` 命令注册表在 `PROTECTED_REGION::gate` 内（禁改）⟹ **不新增命令**，
   #   只在既有 `state-patch` 上开分支；本函数体不在任何 PROTECTED_REGION 内。
-  # 写入面：`gk_state_patch.py set-top`（拒绝 `gate_data`/`_` 前缀键/非法 JSON，fail-loud）。
+  # 写入面：`gk_state_patch.py set-top`（拒绝 `gate_data`/`_` 前缀键/非法 JSON/**绑定键**，fail-loud）。
+  #   绑定键（worktree/branch）自 2026-12-23 起**拒写** ⟹ 唯一写面 = `state-patch --set-binding`。
   if [ "${1:-}" = "--set-top" ]; then
     local _stk="${2:-}" _stv="${3:-}"
-    [ -z "$_stk" ] && { echo '{"ok":false,"error":"state-patch --set-top <key> <json-value> required","usage":"state-patch --set-top worktree '\''\"/path/to/wt\"'\''"}'; return 1; }
+    [ -z "$_stk" ] && { echo '{"ok":false,"error":"state-patch --set-top <key> <json-value> required","usage":"state-patch --set-top plan '\''\"/path/to/plan.md\"'\''（绑定键请用 --set-binding <worktree> <branch>）"}'; return 1; }
     [ ! -f "$STATE_FILE" ] && { echo '{"ok":false,"error":"No state file"}'; return 1; }
     local _sto _strc
     _sto=$(python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-top "$STATE_FILE" "$_stk" "$_stv" 2>>"$GK_DBG_LOG")
@@ -8542,8 +8564,12 @@ cmd_state_patch() {
     _g4rc=$?
     # 留痕口径同 fragment 通道：**仅**触及 edit_budget 时记一条（且路径面不含 overrides
     # ⟹ 与 `_budget_override_record` 自身的 append-list 写不构成递归）。
+    # 2026-12-28：把 gk_state_patch 的结果（规范 `path` + `old_value` / `value`）经 env
+    #   交给账本（`GK_PATCH_RESULT`，同 `GK_CHARGE_COST` env 先例）⟹ 记录补 `value_from`/
+    #   `value_to`（原记录只有 reason 里的路径，会话盒改额后无法复算旧值）。
     if [ "$_g4rc" -eq 0 ] && printf '%s' "$_g4path" | "$RG" -q "edit_budget"; then
-      _budget_override_record "state_patch_set_nested" "state-patch --${_g4cmd} ${_g4path}"
+      GK_PATCH_RESULT="$_g4out" \
+        _budget_override_record "state_patch_set_nested" "state-patch --${_g4cmd} ${_g4path}"
     fi
     echo "$_g4out"
     return "$_g4rc"
@@ -8711,7 +8737,7 @@ cmd_pre_check() {
       ;;
     convergence)
       # Infra-2（2026-10-05）：`--loop` ⟹ **质询轮次循环早停**（编排层 `gk_convergence_evaluator.py`；
-      #   正本 references/convergence-evaluator.md §5）。**不新增 `_CMD_REG` 命令**（承计划 §4）。
+      #   正本 references/review-defense.md §5）。**不新增 `_CMD_REG` 命令**（承计划 §4）。
       #   ⚠ 该模式**不依赖 state 路由**（可只给 `--mu` 出 verdict）；`--emit-finding` 须显式
       #   传 `--state` + `--plan`（state 取 `_conv_state_path` 解析结果）。
       if [ "${1:-}" = "--loop" ]; then
@@ -9506,7 +9532,8 @@ cmd_apply_worktree() {
   # 本模式 = 一条命令的正路，三段**全部委托既有单源**（禁第二实现）：
   #   ① 建/复用树 = `gk_route_center.py apply-worktree-plan`（白名单 + 委托 git-workflow + 后置校验）
   #   ② 域 state + plan 指针 = `cmd_discover --plan <p> --build-state`
-  #   ③ 写面 = `state-patch set-top`（`state.worktree` / `branch`，state-patch 是单一出纳）
+  #   ③ 写面 = `state-patch --set-binding`（`state.worktree` + `branch` 单事务写；2026-12-23 起
+  #      `set-top` 对绑定键**拒写** ⟹ 绑定对唯一写通路，见 ECC-CB6714E69884）
   if [ -n "$plan_arg" ]; then
     [ -n "$state_override" ] && { echo '{"ok":false,"error":"--plan 与 --state 互斥（域 state 由 discover --plan 绑定）"}'; return 2; }
     local _pj _pwt _pbr _pf _pst _pdet _pdj _prc
@@ -9528,8 +9555,11 @@ cmd_apply_worktree() {
     # discover 的**探测值**（诊断面：用来证明它按目录约定认回了同一棵树；不一致不静默）
     _pdet=$(json_val "$_pst" worktree "" 2>/dev/null || echo "")
     # ③ 写面钉死为本次建/复用的树（`state.worktree` 是 Gate 3/4 的强制面主值）
-    python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-top "$_pst" worktree "\"$_pwt\"" >>"$GK_DBG_LOG" 2>&1 || true
-    [ -n "$_pbr" ] && python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-top "$_pst" branch "\"$_pbr\"" >>"$GK_DBG_LOG" 2>&1 || true
+    # 2026-12-23（ECC-CB6714E69884）：原两次 `set-top`（worktree / branch 各一把锁）在并发下
+    #   会与他会话的另一键交错 ⟹ 混合对（实测 `worktree=slot-0` + `branch=fix/…`）。改**原子
+    #   绑定**：单事务写两键 + 属主校验（不许把写面指到别人持有的树）。
+    python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-binding "$_pst" "$_pwt" "${_pbr:-}" \
+      >>"$GK_DBG_LOG" 2>&1 || true
     PJ="$_pj" PSTATE="$_pst" PDET="$_pdet" python3 "$SKILL_DIR/scripts/gk_apply_worktree_cli.py" plan-merge
     return 0
   fi
@@ -9620,7 +9650,38 @@ cmd_apply_worktree() {
         #   拒绝全在模块内）；本处只做参数校验与编排，**禁第二实现**。
         [ -n "$pool_sid" ] || { echo '{"ok":false,"error":"--pool-acquire 需要 --sid <sid>","usage":"apply-worktree --pool-acquire --sid <sid> --pool-branch <branch>"}'; return 2; }
         [ -n "$pool_branch" ] || { echo '{"ok":false,"error":"--pool-acquire 需要 --pool-branch <branch>","usage":"apply-worktree --pool-acquire --sid <sid> --pool-branch <branch>"}'; return 2; }
-        python3 "$SKILL_DIR/scripts/gk_worktree_pool.py" --repo "$_pool_repo" --root "$_pool_root" acquire --sid "$pool_sid" --branch "$pool_branch" --baseline "$_pool_base" 2>>"$GK_DBG_LOG" ;;
+        # 2026-12-23（死锁止血）：acquire 原先**只写租约、不写 `state.worktree`**，而 gate 的
+        #   Fix 提示就是「用本会话身份申请自己的槽」⟹ 照做后写面指针仍指向别人的槽，
+        #   下一次照样被拒，形成自我印证的死循环（实测 acquire 返回 ok 后 Write 仍被拦）。
+        #   这里在 acquire 成功且回包带 worktree 时同步指针；失败不改（保持原行为）。
+        local _acq_out _acq_rc _acq_wt
+        _acq_out=$(python3 "$SKILL_DIR/scripts/gk_worktree_pool.py" --repo "$_pool_repo" --root "$_pool_root" acquire --sid "$pool_sid" --branch "$pool_branch" --baseline "$_pool_base" 2>>"$GK_DBG_LOG")
+        _acq_rc=$?
+        printf '%s\n' "$_acq_out"
+        if [ "$_acq_rc" -eq 0 ] && [ -n "$_acq_out" ]; then
+          # 2026-12-23（载荷外移红线）：本函数体内**内联 `-c` 载荷**必须为 0 处 ⟹
+          #   取字段改走 `gk_apply_worktree_cli.py json-field`（坏 JSON/缺键 ⟹ 空串，语义等价）。
+          _acq_wt=$(printf '%s' "$_acq_out" | python3 "$SKILL_DIR/scripts/gk_apply_worktree_cli.py" json-field worktree 2>/dev/null || true)
+          if [ -n "$_acq_wt" ]; then
+            # 2026-12-24（并发/续约路由适配）：除全局指针外，**同时**把本槽写入会话域桶
+            #   `gate_data.wt_domain[<sid>][]`（§17-2 正规写通路）⟹ 并发会话各自有域桶时
+            #   写面按域桶优先（`active_roots`），不再互相踩单指针；续约后同样补写。
+            python3 "$SKILL_DIR/scripts/gk_state_patch.py" wt-domain "$STATE_FILE" bind "$pool_sid" "$_acq_wt" >>"$GK_DBG_LOG" 2>&1 || true
+            # ECC-CB6714E69884（并发缺陷）：指针改写必须**原子 + 属主校验**。原 `--set-top`
+            #   是两次独立读改写 ⟹ 并发会话会互相覆盖（本块正是"acquire 成功、指针被抢写"的现场）。
+            #   走 `set-binding`（单事务写 worktree+branch；非本会话槽 ⟹ 拒写并留痕）。
+            #   2026-12-24：失败不再静默——实测 acquire ok 但指针未变（属主校验被 `|| true` 吞掉）
+            #   会让人以为写面已恢复；显式告警（不阻断：域桶已绑定，写面仍可用）。
+            if ! _acq_sb=$(python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-binding "$STATE_FILE" "$_acq_wt" "$pool_branch" 2>&1); then
+              printf 'WARN[pool-acquire]: set-binding 未生效（沿用既有指针；域桶已绑定）：%s\n' "$_acq_sb" >&2
+            fi
+            # S3（2026-12-23）：租到槽后广播 notice（mailbox 仅通知，失败不阻断 acquire）
+            python3 "$SKILL_DIR/scripts/gk_session_mail.py" post "${STATE_FILE:-.gatekeeper.state}" \
+              --from "$pool_sid" --to "*" --type notice --priority p2 --thread pool-slot \
+              --body "acquired $_acq_wt" >/dev/null 2>&1 || true
+          fi
+        fi
+        return $_acq_rc ;;
       *)      python3 "$SKILL_DIR/scripts/gk_worktree_pool.py" --repo "$_pool_repo" --root "$_pool_root" status 2>>"$GK_DBG_LOG" ;;
     esac
     return $?
@@ -9931,8 +9992,11 @@ PY
     local _wt_state="$_wt/.gatekeeper.state" _wt_branch
     _wt_branch=$(printf '%s' "$_wt_json" | python3 "$SKILL_DIR/scripts/gk_apply_worktree_cli.py" json-field branch 2>/dev/null)
     cp "$_st" "$_wt_state" 2>/dev/null || printf '{"gate_data":{}}\n' >"$_wt_state"
-    python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-top "$_wt_state" worktree "\"$_wt\"" >>"$GK_DBG_LOG" 2>&1 || true
-    [ -n "$_wt_branch" ] && python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-top "$_wt_state" branch "\"$_wt_branch\"" >>"$GK_DBG_LOG" 2>&1 || true
+    # 2026-12-23（ECC-CB6714E69884）：coder 本地 state 同样是**一对**绑定（worktree + branch）
+    #   ⟹ 原子写；`--force` 因为这是**另一份 state 文件**（不是共享主 state，无跨会话竞态，
+    #   且目标树归属 coder 而非本派发会话）。
+    python3 "$SKILL_DIR/scripts/gk_state_patch.py" set-binding "$_wt_state" "$_wt" "${_wt_branch:-}" \
+      --force >>"$GK_DBG_LOG" 2>&1 || true
     # 2026-11-12（ECC-794907FEC0CE）：建树后**自动进写面** —— 原流程要求 agent 再手工跑
     #   `apply-worktree --bind --path <wt>`，否则主 agent 想改 coder 弄坏的地方即被 Gate 3
     #   `Path not in active worktree` 拦（「新建工作区即被 BLOCK」）。现建树即绑：
@@ -10167,7 +10231,20 @@ cmd_plan_refinement() {
       --note) note="${2:-}"; shift 2 2>/dev/null || shift ;;
       --list-pending) list_pending=true; shift ;;
       --acknowledge-injected) acknowledge="${2:-}"; shift 2 2>/dev/null || shift ;;
-      *) target="$1"; shift ;;
+      -*)
+        # 2026-12-27（用户令「参数完整性」；对齐 monitor 的 ECC-310D65FD844A 先例）：
+        #   缺口（实测）：未知/拼错 flag 曾静默落 `*)` catch-all 被吞成 `target`（计划路径）——
+        #   `--chian`（拼错）不报错、`target` 被覆盖成 flag 字面量 ⟹ 链尾缺口被掩盖（「可随意传错参」）。
+        #   纪律：未知 flag 一律 fail-loud，usage 一次列全相位（禁再造第二通道 / 禁静默降级）。
+        echo "{\"ok\":false,\"error\":\"unknown flag: $1\",\"exit_code\":2,\"usage\":\"plan-refinement <plan> [--task T|--task-from-plan] [--run --chain] [--no-aggregate] [--aggregate-out P] [--check-only] [--adjudicate ID] [--decision D] [--note N] [--list-pending] [--acknowledge-injected ID] [--tier N] [--arms-per-group K] [--arm-delta-base N] [--evidence-sharing L0|L1|L2|L3 --web-evidence F] [--source-docs F]\"}"
+        return 2 ;;
+      *)
+        # 第二个位置参数同样是错参（原实现静默覆盖 target ⟹ 计划文档被悄悄换掉）。
+        if [ -n "$target" ]; then
+          echo "{\"ok\":false,\"error\":\"多余的位置参数: $1（计划路径已为 $target）\",\"exit_code\":2}"
+          return 2
+        fi
+        target="$1"; shift ;;
     esac
   done
 
@@ -10248,7 +10325,7 @@ print(json.dumps(recs, ensure_ascii=False))
   #   域声明但域 state 缺失 ⟹ **保留 base** + WARN 落 `GK_DBG_LOG`（不静默改道，也不打断
   #     尚未域化的存量计划；留痕可审计）。
   if [ -n "$target" ] && [ "${GK_STATE_DOMAIN_ROUTE:-1}" != "0" ]; then
-    local _pr_plan="" _pr_dom_state=""
+    local _pr_plan="" _pr_dom_state="" _pr_dom_missing=""
     for _c in "$target" "${SKILL_DIR}/docs/plans/${target}" "${SKILL_DIR}/docs/plans/${target}.md"; do
       [ -f "$_c" ] && { _pr_plan="$_c"; break; }
     done
@@ -10271,7 +10348,14 @@ try:
     print(F.resolve_domain_state(os.environ['STATE_FILE'], dom))
 except Exception as e:
     sys.stderr.write('WARN[pr-route] resolve_domain_state(%s): %s\n' % (dom, e))
+    # ECC-15C401423873：域**声明但域 state 缺失**原实现只落 WARN 到 GK_DBG_LOG ⟹ preflight
+    #   「missing/hint」面完全不可见（到下发/组批才发现落基 state）。此处回**哨兵行**供 bash 侧提升为
+    #   missing/hint 字段；**不改路由语义**（外层仍保留 base，与本段既有注释逐字一致）。
+    print('MISSING::' + dom)
 " 2>>"$GK_DBG_LOG" || true)
+      case "$_pr_dom_state" in
+        MISSING::*) _pr_dom_missing="${_pr_dom_state#MISSING::}"; _pr_dom_state="" ;;
+      esac
       if [ -n "$_pr_dom_state" ] && [ -f "$_pr_dom_state" ] && [ "$_pr_dom_state" != "$STATE_FILE" ]; then
         # 真因 C 边界④（2026-11-02）：`resolve_domain_state` 由 python 返回（可能是 `C:\…`）⟹ 归一
         STATE_FILE="$(_gk_fwd "$_pr_dom_state")"
@@ -10362,7 +10446,7 @@ except Exception as e:
         echo '{"ok":false,"error":"safe_termination_gate: 相位级 --adjudicate approve 会跳过聚合链尾","skipped":"moa-aggregate(ecc-finding/P-L-M)","exit_code":2,"fix":"改用 plan-refinement <plan> --run（单入口：enqueue→adjudicate→aggregate）"}'
         return 2
       fi
-      printf '{"gate":"safe_termination","visible":true,"default":"off","skipped":"moa-aggregate(ecc-finding/P-L-M)","reason":"phase-level --adjudicate approve（非 --run）","fix":"补跑 moa-aggregate 或下次用 --run"}\n' >&2
+      printf '{"gate":"safe_termination","visible":true,"default":"off","skipped":"moa-aggregate(ecc-finding/P-L-M)","reason":"phase-level --adjudicate approve（非 --run）","fix":"补跑 moa-aggregate <state> --batch <id> --chain，或下次用 plan-refinement <plan> --run --chain"}\n' >&2
     fi
     # T9（2026-10-05，n4）：批级消解出口 —— `--adjudicate last-batch` 取整批**显式 id**
     #   （M1：原只取队尾单条）；旧 `last`/显式 id 逐字不变（零回归，§4-R9）。
@@ -10541,7 +10625,13 @@ except Exception:
     done
     # 2026-10-08（ECC-64F4D0BF14F1）：成功路径原**静默**（零 stdout）⟹ 结果不可观测
     #   （实测被误判为「静默失败 / fail-open」）。失败路径已有 `dispatch_blocked` ⟹ 成功侧**对称补回执**。
-    echo "{\"ok\":true,\"dispatched\":\"$adjudicate_id\",\"mode\":\"batch\"}"
+    # 2026-12-27（t4 收口，owner 令「第三项补字段」）：回执原只有 `ok`/`dispatched`/`mode`
+    #   （7040f176 只补「可观测性」）—— 相位级 `--adjudicate` **只下发、不跑链尾**
+    #   （moa-aggregate → ecc-finding → P/L/M/收敛/HTML 全未跑），而「跳过链尾」只写在 stderr 的
+    #   safe_termination 提示里（52468361）⟹ 只看 stdout 回执的调用方（含脚本消费）仍无从得知。
+    #   故回执补 `hint`：与 enqueue 的 `next` **互补**（next=下一步该跑什么命令；hint=本步缺了什么），
+    #   文案与 stderr 的 `fix` 同一口径（都指向 `moa-aggregate … --chain` / `--run --chain`）。
+    echo "{\"ok\":true,\"dispatched\":\"$adjudicate_id\",\"mode\":\"batch\",\"hint\":\"相位级 --adjudicate 只下发、不跑聚合链尾（moa-aggregate → ecc-finding → P/L/M/收敛/HTML 全未跑）；补跑：moa-aggregate <state> --batch <id> --chain，或改用 plan-refinement <plan> --run --chain（单入口）。勿单独用它代替 --run --chain\"}"
     return 0
   fi
 
@@ -10618,6 +10708,15 @@ except Exception:
 " 2>/dev/null)
   [ "$ckpt" != "present" ] && missing_items="${missing_items}${missing_items:+,}subagent_pointcheck"
   [ "$adjudicate_seal" = "absent" ] && missing_items="${missing_items}${missing_items:+,}adjudicate_seal"
+  # ── ECC-15C401423873（2026-12-27）：域 state 缺失 → 进 missing（前置可见，不得静默）──
+  #   域路由块（上方）对「声明 state_domain 但域 state 缺失」是 fail-soft 保留 base（**语义不变**），
+  #   但缺失本身此前**只落 GK_DBG_LOG** ⟹ preflight 全绿、到下发/组批才发现落基 state。
+  #   判据单源 = 该块回传的哨兵 `_pr_dom_missing`（禁在本处二次解析 META / 二次算路径）。
+  local _dom_state_missing="false"
+  if [ -n "${_pr_dom_missing:-}" ]; then
+    _dom_state_missing="true"
+    missing_items="${missing_items}${missing_items:+,}state_domain_state"
+  fi
   # ── Preflight 软告警（WARN，**不阻断**；2026-09-14 用户定案）──────────────
   # ① api_key_missing：密钥判空（0 成本，始终判定）
   # ② balance_unavailable / balance_low:<v>：余额探测（仅 DeepSeek 有 /user/balance endpoint）
@@ -10663,6 +10762,10 @@ except Exception:
         *adjudicate_seal*) hint="${hint}无 adjudicate 密封（human_calibration_log 空）→ 质询后须 adjudicate --verdicts ... --decision ...（**存在性**校验，计划归属请人工核对）；" ;;
       esac
     fi
+    # ECC-15C401423873：域 state 缺失 → 给**可操作**正路（单源 = cmd_discover --plan --build-state）
+    if [ "$_dom_state_missing" = "true" ]; then
+      hint="${hint}域 state 缺失（计划声明 state_domain=${_pr_dom_missing:-}，但该域 state 文件不存在）→ 须 discover --plan ${target} --build-state（否则本轮下发落基 state / 组批退化）；"
+    fi
   fi
   # ── PW-SN 写侧机检（2026-10-29，堵「安全网可被跳过」）──────────────────────────────
   #   病史（实测）：`plan-lint` 自 2026-09-14 实装起**只是手动命令** —— hook 无计划写门、
@@ -10671,8 +10774,60 @@ except Exception:
   #   逃生舱 `GK_PLAN_LINT_GATE=0`（显式，留痕到 GK_DBG_LOG）；解释器/脚本不可用 ⟹ 同样阻断
   #   （fail-closed：判据不可用不等于通过）。
   local pl_rc=0 pl_json="{}" pl_skipped="false"
+  # ── PW-13 下发门预演接线（ECC-15C401423873，2026-12-27）────────────────────────────
+  #   病史（已核实）：本 preflight 只调 `plan-lint <plan> --json-compact`，**未传** `--task-file`
+  #   ⟹ `check_dispatch_readiness` 在 task 为空时直接 return ⟹ PW-13 **恒零 finding**、
+  #   `--check-only` 全绿，直到 `--run` 才被 `gk_task_gate`（novel_phrase / 状态域）拒。
+  #   task 来源 = **复用上文已解析结果**（禁第二解析）：① 显式 `--task`；② `--task-from-plan`
+  #   的提取值（两者同落 `$task`，见本函数 Q4③ 段）；③ 本计划**已入队 pending 记录**的 `task`
+  #   （单源 = `gk_task_gate.pipeline`，按 `plan_path` 精确 / `target` 基名归属）。
+  #   三者皆空 ⟹ opt-in 零回归（不传 `--task-file`），但**必须播报**（见下标 SKIPPED）。
+  local _pw13_task="${task:-}" _pw13_src="task" _pw13_tmp="" _pw13_ran="false"
+  if [ -z "$_pw13_task" ] && [ -n "$plan_path" ]; then
+    _pw13_task=$(SKILL_DIR="$(_gk_py_path "$SKILL_DIR")" STATE_FILE="$(_gk_py_path "$STATE_FILE")" \
+      PW13_PLAN="$plan_path" python3 -c '
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["SKILL_DIR"], "scripts"))
+import gk_task_gate as G
+want = os.path.abspath(os.environ.get("PW13_PLAN") or "")
+base = os.path.basename(want)
+try:
+    recs = G.pipeline(os.environ["STATE_FILE"])
+except Exception:
+    recs = []
+for r in reversed(recs or []):
+    if not isinstance(r, dict) or r.get("status") != "pending":
+        continue
+    t = str(r.get("task") or "").strip()
+    if not t:
+        continue
+    rp = str(r.get("plan_path") or "")
+    if rp:
+        if os.path.abspath(rp) != want:
+            continue
+    elif os.path.basename(str(r.get("target") or "")) != base:
+        continue
+    print(t)
+    break
+' 2>>"$GK_DBG_LOG" | tr -d '\r') || _pw13_task=""
+    [ -n "$_pw13_task" ] && _pw13_src="pending"
+  fi
   if [ -n "$plan_path" ] && [ "${GK_PLAN_LINT_GATE:-1}" != "0" ]; then
-    pl_json=$(python3 "$SKILL_DIR/scripts/gk_plan_lint.py" "$plan_path" --json-compact 2>>"$GK_DBG_LOG") || pl_rc=$?
+    local -a _pl_args=("$plan_path" --json-compact)
+    if [ -n "$_pw13_task" ]; then
+      _pw13_tmp="$(mktemp "${TMPDIR:-/tmp}/gkpw13.XXXXXX" 2>/dev/null)" || _pw13_tmp=""
+      if [ -n "$_pw13_tmp" ]; then
+        printf '%s' "$_pw13_task" > "$_pw13_tmp"
+        _pl_args+=(--task-file "$_pw13_tmp")
+        _pw13_ran="true"
+        # 语料**同源**：真实下发是 `check --task … --source-docs …`（本函数 submit 段）⟹
+        #   预演若不带 source-docs，「仅由源文档支撑」的词会被判 novel ⟹ **假 high 误阻断**
+        #   （不是更严，是更错）。task 为空时本 flag 对 plan-lint 无副作用。
+        [ -n "$source_docs" ] && _pl_args+=(--source-docs "$source_docs") || true
+      fi
+    fi
+    pl_json=$(python3 "$SKILL_DIR/scripts/gk_plan_lint.py" "${_pl_args[@]}" 2>>"$GK_DBG_LOG") || pl_rc=$?
+    [ -z "$_pw13_tmp" ] || rm -f "$_pw13_tmp" 2>/dev/null || true
     if [ -z "$pl_json" ]; then
       pl_json="{}"
       [ "$pl_rc" = "0" ] && pl_rc=2
@@ -10688,6 +10843,20 @@ except Exception:
     _gk_gate_note "PW-SN" "PASS" "findings=0"
   else
     _gk_gate_note "PW-SN" "BLOCKED" "high/medium>0 rc=$pl_rc"
+  fi
+  # PW-13（ECC-15C401423873）：预演状态**必须可见** —— 无 task 时 PW-13 是 opt-in 跳过，
+  #   但「跳过」本身不得静默（否则又是 `--check-only` 假绿的同一个病）。
+  if [ -z "$_pw13_task" ]; then
+    _gk_gate_note "PW-13" "SKIPPED" "无 task"
+  elif [ "$pl_skipped" = "true" ]; then
+    _gk_gate_note "PW-13" "SKIPPED" "GK_PLAN_LINT_GATE=0"
+  elif [ "$_pw13_ran" != "true" ]; then
+    _gk_gate_note "PW-13" "SKIPPED" "task 临时文件不可建"
+  else
+    case "$pl_json" in
+      *PW-DISPATCH*) _gk_gate_note "PW-13" "BLOCKED" "DISPATCH_NOT_READY task_source=$_pw13_src" ;;
+      *) _gk_gate_note "PW-13" "PASS" "task_source=$_pw13_src" ;;
+    esac
   fi
   # ── PW-NARROW（派发门）就绪度前移：此前只在 submit 时 fail-closed，`--check-only` 看起来全绿 ──
   local narrow_json="{}" _nk="${arms_per_group:-${GK_PLAN_REFINE_ARMS_PER_GROUP:-2}}"
@@ -10710,6 +10879,16 @@ except Exception:
         "$(printf '%s' "$narrow_json" | sed -n 's/.*"need": *\([0-9]*\).*"got": *\([0-9]*\).*/\2\/\1/p')$(printf '%s' "$narrow_json" | sed -n 's/.*"source": *"\([a-z_]*\)".*/, \1/p')" ;;
     *) : ;;
   esac
+  # ── MOA-CHAIN（链尾完整性）：--run 缺 --chain 时必须可见（宿主 2026-10-16 裁定默认关；禁静默）──
+  #   病史：`--run` 不带 `--chain` 只做聚合（mode=moa_aggregate），finding/P·L·M/收敛/HTML 全未跑，
+  #   直到封套 CHAIN_INCOMPLETE 才暴露（rc=1 但批次已销毁）。此处**事前**播报，不改默认。
+  if $run_mode && [ "$chain_flag" != "true" ]; then
+    if $no_aggregate; then
+      _gk_gate_note "MOA-CHAIN" "SKIPPED" "--no-aggregate 且未给 --chain；无聚合/无链尾"
+    else
+      _gk_gate_note "MOA-CHAIN" "SKIPPED" "--chain 未给；仅聚合、链尾须随后 moa-aggregate --chain"
+    fi
+  fi
   local missing_json; missing_json=$(python3 -c "import json,sys;print(json.dumps(sys.argv[1].split(',') if sys.argv[1] else []))" "$missing_items" 2>/dev/null || echo "[]")
   local preflight_json="{\"target\":\"$target\",\"plan_path\":\"$plan_path\",\"has_meta\":$has_meta,\"checkpoint\":\"$ckpt\",\"adjudicate_seal\":\"$adjudicate_seal\",\"missing\":$missing_json,\"warnings\":$pf_warn_json,\"plan_lint\":$pl_json,\"plan_lint_skipped\":$pl_skipped,\"narrow\":$narrow_json,\"hint\":\"$hint\"}"
 
@@ -10720,7 +10899,7 @@ except Exception:
     return 1
   fi
 
-  # ── PW-SN 机检未过 → 阻塞（high/medium 未清零 = 交付门未过，见 references/plan-writing-safety-net.md §7）──
+  # ── PW-SN 机检未过 → 阻塞（high/medium 未清零 = 交付门未过，见 references/plan-sdk.md §7）──
   if [ "$pl_skipped" != "true" ] && [ "$pl_rc" != "0" ]; then
     echo "{\"ok\":false,\"error\":\"preflight blocked: plan_lint high/medium\",\"preflight\":$preflight_json}"
     return 1
@@ -10922,7 +11101,7 @@ except Exception:
     _plan_refine_run_tail "$target" "$_sub_out" "$_n_records" "$no_aggregate" "$aggregate_out" "$chain_flag"
     return $?
   fi
-  echo "{\"ok\":true,\"pending\":true,\"gate\":$_gate_out,\"submit\":$_sub_out$_conv_field$_exempt_field,\"next\":\"plan-refinement <plan> --run（单入口：enqueue→adjudicate→aggregate）；只要下发可用 --adjudicate last --decision approve（会跳过聚合链尾）\"}"
+  echo "{\"ok\":true,\"pending\":true,\"gate\":$_gate_out,\"submit\":$_sub_out$_conv_field$_exempt_field,\"next\":\"plan-refinement <plan> --run --chain（单入口：enqueue→adjudicate→aggregate→链尾 P·L·M/收敛/HTML）；仅裁决下发用 --adjudicate last --decision approve（会跳过聚合链尾，勿单独代替 --run --chain）\"}"
   return 0
 }
 
@@ -10981,6 +11160,7 @@ _CMD_REG[adjudicate]="cmd_adjudicate|none|any|state_write"
 _CMD_REG[project-register]="cmd_project_register|partial|any|state_write"
 _CMD_REG[audit]="cmd_audit|none|any|state_write"
 _CMD_REG[finding]="cmd_finding|none|any|state_write"
+_CMD_REG[mail]="cmd_mail|none|any|"
 _CMD_REG[achievements]="cmd_achievements|none|any|state_write"
 _CMD_REG[context]="cmd_context|none|any|state_write"
 _CMD_REG[trace]="cmd_trace|none|any|"
@@ -10988,7 +11168,7 @@ _CMD_REG[attribution]="cmd_attribution|none|any|"
 
 # ── audit: 审计重放命令 ──
 # Runs audit checks on current state, history, and ECC documents
-# Usage: audit [--state|--docs|--memory|--crossr|--coverage [--base <ref>]|--crossfull [--base <ref>] [--repo <name>] [--state <path>] [--isolate]
+# Usage: audit [--state|--docs|--memory|--crossr|--coverage [--base <ref>]|--xplat|--crossfull [--base <ref>] [--repo <name>] [--state <path>] [--isolate]
 #               |--pdg [--symbol <fn>] [--repo <name>] [--supply]|--pr --base <ref> [--symbol <fn>]
 #               |--red <phase>|--hint|--self|--hook|--report [--type <type>] [--force]]
 #               [--verify <path>] [--init-keys] [--key rotate|revoke|destroy|export-pub|fingerprint|status] [--all]
@@ -11199,6 +11379,30 @@ cmd_finding() {
   echo "$_fout"
 }
 
+# ---------- mail (会话间 mailbox) ----------
+# Usage: gatekeeper-cli.sh mail <post|inbox|ack|sweep> --from <sid> --to <sid|*> ...
+# Refs: references/runtime-base.md §8（跨会话通知）
+cmd_mail() {
+  local mcmd="${1:-}"; shift || true
+  case "$mcmd" in
+    post|inbox|peers|track|ack|sweep) ;;
+    *) echo '{"ok":false,"error":"usage: mail <post|inbox|peers|track|ack|sweep> [args...]"}'; return 2 ;;
+  esac
+  local _mout _mrc
+  # 2026-12-23（错误双输出修复）：原写法 `$(... || echo '{"ok":false,...}')` 在 rc≠0 时
+  #   把**两段**输出一起捕获（真实 error + 兜底行），消费方按行解析会拿到兜底行、
+  #   丢掉真实 error（实测 `mail post --ttl-s 0`）。改为：有输出原样透传，仅当脚本
+  #   完全无输出时才补兜底；rc 原样上抛（本脚本无 set -e，不会中断分发）。
+  _mout=$(python3 "$SKILL_DIR/scripts/gk_session_mail.py" "$mcmd" "$STATE_FILE" "$@" 2>>"$GK_DBG_LOG")
+  _mrc=$?
+  if [ -n "$_mout" ]; then
+    printf '%s\n' "$_mout"
+  else
+    printf '{"ok":false,"error":"mail cmd failed (rc=%s)"}\n' "$_mrc"
+  fi
+  return "$_mrc"
+}
+
 # [write_guard 裁决 2026-09-06 EXEMPT] 写入仅于持久化域 --state/--docs（by-design：结果落盘供 RED 消费）；
 # 只读域（--hook/--red/--self/--hint/--memory/--crossr/--coverage）零写入；audit 无 --check 变体。
 cmd_audit() {
@@ -11353,7 +11557,16 @@ cmd_audit() {
           --limit) pdg_limit="${2:-}"; shift 2 2>/dev/null || shift ;;
           --repo) pdg_repo="${2:-}"; shift 2 2>/dev/null || shift ;;
           --supply) pdg_supply="--supply"; shift ;;
-          *) shift ;;
+          --pdg|pdg) shift ;;               # 自名（本分支进入时 $1 仍是 --pdg，历史 `*) shift` 靠兜底吞）
+          -*)
+            # 2026-12-27（参数完整性，同 --coverage/--crossfull）：原 `*) shift` 静默吞未知 flag
+            #   ⟹ 拼错的 `--symbl` 被丢掉后按**全量死代码**跑（假无发现，且无告警）。改 fail-loud。
+            echo "{\"ok\":false,\"error\":\"unknown flag: $1\",\"audit_mode\":\"pdg\",\"exit_code\":2,\"usage\":\"audit --pdg [--symbol <fn>] [--limit <n>] [--repo <name>] [--supply]\"}"
+            return 2 ;;
+          *)
+            # 本模式无位置参数语义（原 `*) shift` 静默丢弃 ⟹ 传错参不报错）。
+            echo "{\"ok\":false,\"error\":\"未知位置参数: $1\",\"audit_mode\":\"pdg\",\"exit_code\":2,\"usage\":\"audit --pdg [--symbol <fn>] [--limit <n>] [--repo <name>] [--supply]\"}"
+            return 2 ;;
         esac
       done
       local pdg_result; pdg_result=$(python3 "${SKILL_DIR}/scripts/gk_gitnexus_pdg_check.py" \
@@ -11372,7 +11585,16 @@ cmd_audit() {
           --symbol) pr_symbol="${2:-}"; shift 2 2>/dev/null || shift ;;
           --repo) pr_repo="${2:-}"; shift 2 2>/dev/null || shift ;;
           --limit) pr_limit="${2:-}"; shift 2 2>/dev/null || shift ;;
-          *) shift ;;
+          --pr|pr) shift ;;                 # 自名（本分支进入时 $1 仍是 --pr，历史 `*) shift` 靠兜底吞）
+          -*)
+            # 2026-12-27（参数完整性，同 --pdg）：原 `*) shift` 静默吞未知 flag（拼错的
+            #   `--symbl`/`--limt` 被丢掉后按默认全量跑 ⟹ 结果与预期不符且无告警）。改 fail-loud。
+            echo "{\"ok\":false,\"error\":\"unknown flag: $1\",\"audit_mode\":\"pr\",\"exit_code\":2,\"usage\":\"audit --pr --base <ref> [--symbol <fn>] [--repo <name>] [--limit <n>]\"}"
+            return 2 ;;
+          *)
+            # 本模式无位置参数语义（原 `*) shift` 静默丢弃 ⟹ 传错参不报错）。
+            echo "{\"ok\":false,\"error\":\"未知位置参数: $1\",\"audit_mode\":\"pr\",\"exit_code\":2,\"usage\":\"audit --pr --base <ref> [--symbol <fn>] [--repo <name>] [--limit <n>]\"}"
+            return 2 ;;
         esac
       done
       if [ -z "$pr_base" ]; then
@@ -11399,7 +11621,11 @@ cmd_audit() {
           --repo) cov_repo="${2:-}"; shift 2 2>/dev/null || shift ;;
           --repo-dir) cov_dir="${2:-}"; shift 2 2>/dev/null || shift ;;
           --no-symbols) cov_no_sym="--no-symbols"; shift ;;
-          -*) shift ;;                      # scope 自身（--coverage）等跳过
+          --coverage) shift ;;              # 自名重入（历史兼容）：唯一放行的 `-` 参数
+          -*)  # 2026-12-27（参数完整性，同 plan-refinement 修法）：原 `-*) shift` 静默吞未知 flag
+               #   ⟹ 拼错的 `--bse` 被丢掉后**仍按默认 HEAD~1 出绿**（假证据）。改 fail-loud。
+            echo "{\"ok\":false,\"error\":\"unknown flag: $1\",\"audit_mode\":\"coverage\",\"exit_code\":2,\"usage\":\"audit --coverage [<scope>|--base <ref>] [--repo <name>] [--repo-dir <dir>] [--no-symbols]\"}"
+            return 2 ;;
           *) cov_pos="$1"; shift ;;         # 位置参数 = scope（如 HEAD~3）
         esac
       done
@@ -11410,12 +11636,21 @@ cmd_audit() {
         --base "$cov_base" ${cov_repo:+--repo "$cov_repo"} $cov_no_sym 2>>"$GK_DBG_LOG" \
         || echo "{\"ok\":false,\"probe\":\"E1-coverage\",\"error\":\"$(tail -3 "$GK_DBG_LOG" 2>/dev/null | tr '\n' ' ' | head -c 200)\"}")
       echo "{\"ok\":true,\"audit_mode\":\"coverage\",\"result\":$cov_result}" ;;
+    --xplat|xplat)
+      # E2 跨平台一致性审计（2026-12-27）：裸解释器 / cwd 契约 / 相对路径字面量 / 双源归一。
+      # 只读、0-API、不写 state（与 --hook/--red/--self 同属只读域）；被 crossfull 确定性车道
+      # 调起（步 id=E2），也在 /gk-bench 的 `check:xplat` 里复检 —— 两边同源 = 单跑本脚本。
+      # 输出形：{"ok":true,"audit_mode":"xplat","result":{ok,violations,warnings,stats}}
+      local xplat_result; xplat_result=$(python3 "${SKILL_DIR}/scripts/gk_xplat_audit.py" --json 2>>"$GK_DBG_LOG" \
+        || echo "{\"ok\":false,\"error\":\"$(tail -3 "$GK_DBG_LOG" 2>/dev/null | tr '\n' ' ' | head -c 200)\"}")
+      echo "{\"ok\":true,\"audit_mode\":\"xplat\",\"result\":$xplat_result}" ;;
     --crossfull|crossfull)
       # ── 统一启动器：runbook 0-13 全量串行执行器（2026-09-09 实装，2026-09-09 补全 LLM 车道）──
       # 治本根因（用户质询"交叉审查每轮都有遗漏"）：runbook = 文本契约依赖 agent 逐 step
       # 自律执行 → LLM step omission 必然复发。audit --crossfull = 一条命令串行实跑：
-      #   确定性车道：E1 coverage → L1 crossr → L3 pdg(taint) → L6 doc-align → L7 audit-hook →
-      #               L8 self-check → L9 monitor --local → L10 audit-red → L10b bomb
+      #   确定性车道：E1 coverage → E2 xplat-audit（2026-12-27）→ L1 crossr → L3 pdg(taint) →
+      #               L6 doc-align → L7 audit-hook → L8 self-check → L9 monitor --local →
+      #               L10 audit-red → L10b bomb
       #   LLM 车道：  L2 monitor --subagent --crossrev（code-to-spec）→ 后R 双独立互斥 ×2
       #               （auditor 五域审计 / exploiter 攻击链，串行 = 互斥调度，双报告齐全才 advance）
       #   MANUAL 注记：L4 版本表 / L5 RedFlags / node-guard / 计划质询 / step13 处置（无 CLI 数据源
@@ -11434,7 +11669,11 @@ cmd_audit() {
           --repo) _cf_repo="${2:-}"; shift 2 2>/dev/null || shift ;;
           --state) _cf_state="${2:-}"; shift 2 2>/dev/null || shift ;;
           --isolate) _cf_isolate=1; shift ;;
-          -*) shift ;;
+          --crossfull) shift ;;             # 自名重入（历史兼容）：唯一放行的 `-` 参数
+          -*)  # 2026-12-27（参数完整性，同 --coverage）：原 `-*) shift` 静默吞未知 flag ⟹
+               #   `--isolate=true` / 拼错 flag 被丢掉后按**非隔离**跑（证据面与预期不符且无告警）。
+            echo "{\"ok\":false,\"error\":\"unknown flag: $1\",\"audit_mode\":\"crossfull\",\"exit_code\":2,\"usage\":\"audit --crossfull [<base>|--base <ref>] [--repo <name>] [--state <path>] [--isolate]\"}"
+            return 2 ;;
           *) _cf_base="$1"; shift ;;
         esac
       done
@@ -11720,6 +11959,24 @@ def _l2_tasks(base):
     return [_L2_TASK_DEFAULT % base], "default"
 
 step("E1",  "coverage",      ["audit","--coverage","--base",base], ["result","probe","files"])
+# E2 跨平台一致性审计（2026-12-27）：裸解释器 / cwd 契约 / 相对路径字面量 / 双源归一。
+#   skill 专属面（--repo 非技能目标时 skip_nonskill 显式 SKIP）；只读 0-API，违规即 FAIL。
+if not skip_nonskill("E2", "xplat-audit", "技能跨平台一致性面"):
+    _xrc, _xout, _xerr = run(["audit", "--xplat"])
+    _xj = last_json(_xout) or {}
+    _xr = _xj.get("result") if isinstance(_xj, dict) else None
+    _xr = _xr if isinstance(_xr, dict) else {}
+    _xv = _xr.get("violations") or []
+    _xw = _xr.get("warnings") or []
+    if _xrc != 0 or not _xr or _xr.get("ok") is False:
+        _xst = "FAIL"
+        _xd = ("violations=%d %s" % (len(_xv), json.dumps(_xv[:2], ensure_ascii=False)[:80])
+               if _xv else ((_xerr or _xout).strip().splitlines()[-1][:110]
+                            if (_xerr or _xout).strip() else "no output"))
+    else:
+        _xst = "OK"; _xd = "violations=0 warnings=%d" % len(_xw)
+    steps.append({"id": "E2", "name": "xplat-audit", "status": _xst, "detail": _xd})
+    print("[E2] xplat-audit        %s  %s" % (_xst, _xd), flush=True)
 step("L1",  "crossr",        ["audit","--crossr"],                 ["result","rejected_count"])
 # L3 pdg 特判：pdg_layer=false = 确定性命令工作正常但层缺失 → WARN(降级) 非 FAIL（不静默，L5 联动 NOT-RUN）
 _r3c, _r3o, _r3e = run(["audit","--pdg"])
@@ -11878,7 +12135,7 @@ print(json.dumps({"ok": True, "audit_mode": "crossfull", "crossfull": {
     #（**只产不写**：不落 journal/state；显式指纹去重；family/cover_layers 必填）
     "shadow_findings": _shadow,
     "shadow_stat": _shadow_stat,
-    "note": "runbook 0-13 全量：确定性车道(E1/L1/L3/L6/L7/L8/L9/L10/L10b) + LLM 车道(L2 --crossrev / 后R 双独立互斥) 串行实跑；"
+    "note": "runbook 0-13 全量：确定性车道(E1/E2/L1/L3/L6/L7/L8/L9/L10/L10b) + LLM 车道(L2 --crossrev / 后R 双独立互斥) 串行实跑；"
             "GK_CROSSFULL_SUBAGENT=0 可跳过 LLM 车道；L4/L5人工/质询/处置 = MANUAL 标注非自动；"
             "P0-3 shadow_findings = 只产不写的应交收录清单（转正判据 = shadow 自身数据）；"
             "--repo <name> 目标化（技能专属步 SKIP）/ --state 独立 state / --isolate 独立 worktree+state（F-REV-30/39）。"}}, ensure_ascii=False))
@@ -12642,7 +12899,7 @@ print(json.dumps(res))
       local py_depth; py_depth=$(SKILL_DIR="$(_gk_py_path "$SKILL_DIR")" python3 "$SKILL_DIR/scripts/gk_audit_depth.py" 2>>"$GK_DBG_LOG" || echo '{}')
       depth_result=$(echo "$depth_result" | PY_DEPTH="$py_depth" python3 "$SKILL_DIR/scripts/gk_views.py" depth-merge 2>>"$GK_DBG_LOG" || echo "$depth_result")
       echo "$depth_result" ;;
-    *) echo "{\"ok\":false,\"error\":\"Usage: audit [--state|--docs|--memory|--crossr|--coverage [--base <ref>]|--crossfull [--base <ref>] [--repo <name>] [--state <path>] [--isolate]|--pdg [--symbol <fn>] [--repo <name>] [--supply]|--pr --base <ref> [--symbol <fn>]|--depth <symbol>] [--red <phase>|--hint|--self|--hook] [--report [--type <type>] [--force]] [--verify <path>] [--init-keys] [--key rotate|revoke|destroy|export-pub|fingerprint|status] [--all]}\"}" ;;
+    *) echo "{\"ok\":false,\"error\":\"Usage: audit [--state|--docs|--memory|--crossr|--coverage [--base <ref>]|--xplat|--crossfull [--base <ref>] [--repo <name>] [--state <path>] [--isolate]|--pdg [--symbol <fn>] [--repo <name>] [--supply]|--pr --base <ref> [--symbol <fn>]|--depth <symbol>] [--red <phase>|--hint|--self|--hook] [--report [--type <type>] [--force]] [--verify <path>] [--init-keys] [--key rotate|revoke|destroy|export-pub|fingerprint|status] [--all]}\"}" ;;
   esac
 }
 
@@ -12904,7 +13161,7 @@ cmd_adjudicate() {
     return "$_rc"
   fi
   # R17-R6 写盘收归 CLI 单点：entry 由文件版回传 → append + cap=50（`_state_write` 自带 flock/原子/checksum）
-  ADJ_ENTRY=$(printf '%s' "$_out" | python3 -c 'import sys,json;print(json.dumps(json.load(sys.stdin).get("entry") or {},ensure_ascii=False))' 2>/dev/null) \
+  ADJ_ENTRY=$(printf '%s' "$_out" | python3 scripts/gk_json_pick.py entry 2>/dev/null) \
   _state_write "
 import os as _os, json as _json
 _e=_json.loads(_os.environ.get('ADJ_ENTRY','') or '{}')

@@ -36,6 +36,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import gk_host_paths as _host_paths  # 路径形态归一单源（R5 收口，2026-12-27）
+
 # F-REV-88 孪生侧：与 bash `_run_gitnexus_raw` 同策的 identity cache 重定向
 # （ProgramData 受限 → 用户 Temp；仅改缓存位置，不改索引身份）。
 # 2026-11-01：改**发现式**（`tempfile`）——公开源码不得写死本机绝对路径；本机取值不变
@@ -466,11 +468,13 @@ def _is_wsl() -> bool:
 
 
 def _to_win(path: str) -> str:
-    try:
-        r = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() if r.returncode == 0 else ""
-    except Exception:
-        return ""
+    """WSL/`/mnt` 形态 → Windows `C:/…`；**转发** `gk_host_paths.to_win`（唯一 spawn 点）。
+
+    2026-12-27（R5 收口）：原此处与 `gk_main_repo._to_win` 各写一份（本处只认 `wslpath -w`、
+    失败即 ""；后者另带 `/mnt/<d>/` 字符串反解）⟹ 现统一为**超集**（spawn 失败再反解）。
+    消费侧（`_gx_ps_spec`）本就以「空 ⟹ 放弃 powershell 车道」判定，多一条反解只增成功率。
+    """
+    return _host_paths.to_win(path)
 
 
 def _win_visible_temp() -> Path:
@@ -802,15 +806,12 @@ def prune_store(max_gb: float | None = None, ttl_days: float | None = None,
 
 
 def _to_wsl(path: str) -> str:
-    """Windows 路径 → WSL 路径（已是 posix 形态则原样返回）。"""
-    if len(path) > 1 and path[1] == ":":
-        try:
-            r = subprocess.run(["wslpath", "-u", path], capture_output=True, text=True, timeout=10)
-            if r.returncode == 0 and r.stdout.strip():
-                return r.stdout.strip()
-        except Exception:
-            pass
-    return path
+    """Windows 路径 → WSL 路径；**转发** `gk_host_paths.to_wsl`（单一事实源）。
+
+    语义：已是 `/` 形态 ⟹ 原样（禁把 `/tmp/x` 过 `wslpath -u`，本机会误转 `/mnt/c/tmp/x`）；
+    否则 `wslpath -u` 优先、宿主无此程序则原样。
+    """
+    return _host_paths.to_wsl(path)
 
 
 def run_raw(args, *, timeout: int = 60, cache: bool | None = None, cwd: str = ""):

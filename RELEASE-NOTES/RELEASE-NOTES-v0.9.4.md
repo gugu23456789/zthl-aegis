@@ -104,7 +104,6 @@ failed_step = null
   （如 `advance R1-T1`），修正 META 字段数与 `project_type` 口径。
 - `xspi-defense.md` 公开版清理：内部记忆挂件记录整段撤出公开面；`T5-*` 标注为内部任务编号；
   删除内部计划/迁移组件指涉。
-- `paper-review` 主脚本注释去标识，并升级 loader pin 到 `0.1.0.post34`（逻辑零变更）。
 
 ## 5. 开源面调整
 
@@ -112,7 +111,6 @@ failed_step = null
 
 - `references/security-measures.md`（内部安全记录）；
 - 全部 **30 份** `references/ecc-audit-YYYYMMDD.md` 早期审计报告（逐日快照，含内部证据/路径/失败基线）；
-- 既有私仓项保持不变（`docs/`、`.keys/`、`paper-venues/`、`ecc-finding-*` 等）。
 
 ### 5.2 转入公开包
 
@@ -124,7 +122,6 @@ failed_step = null
 
 ### 5.3 保持闭源（owner 裁定）
 
-- `paper-review` 整族（脚本、loader、spec、会议档案、测试、agent family）——
   README 已改为「私仓内置、公开包不随附」，与白名单和开源前置计划一致。
 
 ### 5.4 导出验证
@@ -154,7 +151,6 @@ SCRUB OK — tree is publishable
 - `references/standard-maintenance-module.md`：修正 4 制品口径、行号锚改符号锚，
   新增工程模板/安全网总览。
 - `references/prm-monitor-methodology.md`：新增 MoA 归属/批边界/失败补救章节。
-- `references/superagent-comparison.md`：补充对 OPCAP 的参考边界。
 - 公开参考文档 `DOC-META` 覆盖：24 份公开文档中 22 份具备；
   其余 2 份为生成物（`README.md` 索引、`cli-protocol.md` docgen 输出）。
 
@@ -211,7 +207,6 @@ bash uninstall.sh --dest <安装目录> --yes
 
 - 决策模型端点未内置：未设 `GK_AUDIT_OUTCOME_ENDPOINT` 时只返回 advisory，
   不伪造 success/fail；当前主状态库有 224 条未决 raise。
-- `paper-review` 仍为私仓能力，公开包不随附。
 - 全平台支持（macOS 硬门、Windows 转硬门、GNU-only shim）仍在路线图，未在本版完成。
 - 审计面 4 项不可复现（`subagent_reports` / `block_log` / `ecc_findings_closed_loop` /
   `ledger_conflicts`）为既有债务，本版未收敛。
@@ -221,3 +216,5 @@ bash uninstall.sh --dest <安装目录> --yes
 
 - 发布包：`dist/zthl-aegis-v0.9.4.zip`
 - SHA256：以 Release 附件/构建日志为准（确定性打包，同一提交可复算）。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

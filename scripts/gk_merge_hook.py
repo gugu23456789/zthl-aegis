@@ -86,8 +86,31 @@ def write_ticket(cd: str, ref: str, old: str, source: str) -> str:
     return p
 
 
-def verify_and_consume(cd: str, ref: str, old: str) -> tuple:
-    """校验并**消费**票据。返回 `(ok, reason)`；成功时删除票据（一次性，防重放）。"""
+def _parents(repo: str, sha: str):
+    """读某提交的父提交列表；不可解析返回 None（调用方 fail-closed）。
+
+    为什么要读父：票据原件只签 `(ref, old)`，钩子输入也只有 `<old> <new> <ref>`，
+    因此 `source` 曾是**纯装饰字段**——票写「合并 A 分支」也能放行「合并 B 分支」。
+    2026-12-25 实测：一次手工收尾把 source 写成了另一条分支，闸照样通过。
+    """
+    try:
+        r = subprocess.run(["git", "rev-list", "--parents", "-n", "1", sha],
+                           cwd=repo, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    parts = (r.stdout or "").split()
+    return parts[1:] if parts else None
+
+
+def verify_and_consume(cd: str, ref: str, old: str, new: str = "") -> tuple:
+    """校验并**消费**票据。返回 `(ok, reason)`；成功时删除票据（一次性，防重放）。
+
+    `new` 给出时额外校验**来源绑定**：合并提交（≥2 父）要求 `ticket.source == new^2`，
+    即票据只授权它记录的那条源分支；单父提交保持旧行为（历史票据语义不变）。
+    提交对象解析不出来 ⟹ fail-closed（宁可拒绝，也不放过无证据的主树写入）。
+    """
     p = ticket_path(cd)
     if not os.path.exists(p):
         return False, "NO_TICKET"
@@ -109,6 +132,12 @@ def verify_and_consume(cd: str, ref: str, old: str) -> tuple:
         return False, "TICKET_STALE_OLD"
     if int(time.time()) - int(body.get("ts") or 0) > TICKET_TTL:
         return False, "TICKET_EXPIRED"
+    if new and new != ZERO:
+        parents = _parents(os.getcwd(), new)
+        if parents is None:
+            return False, "TICKET_SOURCE_UNRESOLVED"
+        if len(parents) >= 2 and str(body.get("source") or "") != parents[1]:
+            return False, "TICKET_SOURCE_MISMATCH"
     try:
         os.unlink(p)
     except OSError:
@@ -148,7 +177,7 @@ def main(argv=None) -> int:
         if old == ZERO:
             # 引导：init / 首提交。此时没有既存主树可写，票据无从谈起。
             continue
-        ok, why = verify_and_consume(cd, ref, old)
+        ok, why = verify_and_consume(cd, ref, old, new)
         if not ok:
             sys.stderr.write(
                 "BLOCK[merge-hook]: %s 的主树写入未经前置闸（%s；old=%s → new=%s）⟹ 已拒绝本次 ref 更新\n%s\n"

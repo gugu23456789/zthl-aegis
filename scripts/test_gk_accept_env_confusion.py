@@ -129,3 +129,30 @@ def test_accept_py_is_stripped(sandbox, monkeypatch):
     real = _exe(sandbox / "real" / "python")
     monkeypatch.setenv("ACCEPT_PY", "  %s  " % real)
     assert A.resolve() == real
+
+
+def test_worktree_falls_back_to_main_tree_pin(sandbox, monkeypatch):
+    """worktree 本树无 pin ⟹ 回落主树同名 pin（2026-12-24：slot 零用例根因）。"""
+    wsl_py = _exe(sandbox / "u" / "bin" / "python")
+    main = sandbox / "main"
+    (main / "scripts").mkdir(parents=True)
+    (main / "scripts" / "_accept_py.local").write_text(
+        "wsl: %s\n" % wsl_py, encoding="utf-8")
+    monkeypatch.setattr(A, "_repo_roots", lambda: [str(sandbox / "wt"), str(main)])
+    monkeypatch.setattr(A, "_plat_of_this_process", lambda: "wsl")
+    assert A.resolve() == wsl_py
+
+
+def test_worktree_pin_beats_main_tree_pin(sandbox, monkeypatch):
+    """本树 pin 优先于主树 pin。"""
+    wt_py = _exe(sandbox / "w" / "bin" / "python")
+    main_py = _exe(sandbox / "m" / "bin" / "python")
+    (sandbox / "pin.local").write_text("wsl: %s\n" % wt_py, encoding="utf-8")
+    main = sandbox / "main"
+    (main / "scripts").mkdir(parents=True)
+    (main / "scripts" / "_accept_py.local").write_text(
+        "wsl: %s\n" % main_py, encoding="utf-8")
+    monkeypatch.setattr(A, "_repo_roots", lambda: [str(sandbox / "wt"), str(main)])
+    monkeypatch.setattr(A, "_plat_of_this_process", lambda: "wsl")
+    assert A.resolve() == wt_py
+

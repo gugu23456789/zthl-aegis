@@ -50,6 +50,9 @@ from gk_json_utils import dump_state, state_lock  # noqa: E402
 # 2026-11-04：威胁模式**单一来源**（`scripts/gk_threat_patterns.py`）—— 编辑载荷闸
 # 与 cron prompt 扫描共用一处定义，禁止在各自文件里再写一份模式表。
 from gk_threat_patterns import PAYLOAD_MALWARE_PATTERNS as _MALWARE_PATTERNS  # noqa: E402
+# 2026-12-27（R5 收口）：路径形态归一**单一事实源**。本文件的 `_win_to_wsl` / `_wsl_to_win`
+# 只保留「形态判定 + 同名转发」，禁在此再写一份 `/mnt/` 字符串手术（同语义多份实现 = 漂移源）。
+import gk_host_paths as _host_paths  # noqa: E402
 
 # 2026-09-04 ② state 单一事实源收敛：CLI（gatekeeper-cli.sh）状态机写入 SKILL_DIR/.gatekeeper.state
 # （跨 R 机器单源）。此前 hook 默认/登记映射指 spz_gatekeeper_project 仓库级 .gatekeeper.state
@@ -148,7 +151,11 @@ def _norm_forms(p: str) -> tuple:
     `/…/spz-gatekeeper-r-sequence-x` 会被误判为仓内（99056 的另一半）。
     """
     out = []
-    for raw in (p or "", _win_to_wsl(p or ""), _wsl_to_win(p or "")):
+    # 2026-12-21（P2）：先归一分隔符再枚举形态。病象：Windows 下 `Path("/mnt/c/x")`
+    #   字符串化为 `\mnt\c\x`，`_wsl_to_win` 的 `^/mnt/` 正则不匹配 ⟹ 少一枚 `C:/…`
+    #   比较键，大写盘符/Path 入参在宿主形态下被判范围外（假阴性）。
+    p0 = (p or "").replace("\\", "/")
+    for raw in (p0, _win_to_wsl(p0), _wsl_to_win(p0)):
         s = (raw or "").replace("\\", "/").rstrip("/")
         if s and s not in out:
             out.append(s)
@@ -174,7 +181,9 @@ def _host_form(p: str) -> str:
     本函数 = FS/谓词的**单形态**（宿主、str）。二者由 `test_gk_xenv_form_fsform.py::TestHostFormContract`
     锁形（str vs tuple ≥2）。
     """
-    s = (p or "").strip()
+    # 2026-12-21（P2）：先归一分隔符（Windows `Path("/mnt/c/x")` → `\mnt\c\x`），
+    #   否则 `_wsl_to_win` 的 `^/mnt/` 不匹配 ⟹ 宿主形态仍是反斜杠形态。
+    s = (p or "").strip().replace("\\", "/")
     if not s:
         return s
     return _wsl_to_win(s) if _IS_WIN_HOST else _win_to_wsl(s)
@@ -193,7 +202,7 @@ def _in_governed_scope(cwd: str) -> bool:
     for s in _norm_forms(str(SKILL_DIR)):
         if any(k == s or k.startswith(s + "/") for k in keys):
             return True
-    cwd_wsl = _win_to_wsl(cwd or "").replace("\\", "/")
+    cwd_wsl = _win_to_wsl((cwd or "").replace("\\", "/")).replace("\\", "/")
     return any(m in cwd_wsl for m in GOVERNED_SCOPES)
 
 
@@ -1956,6 +1965,24 @@ _MAIN_GIT_MUTATING = frozenset((
 ))
 
 
+def _normalize_wrapped(scan: str) -> str:
+    """shell 包裹归一：`bash -c '…'` / `bash -lc '…'` / `wslsh -c '…'` ⟹ 载荷回到命令位。
+
+    2026-12-23（对账 ECC-85CB0095D25E）：原各处只做
+    `re.sub(r"(?:-c|--command)\\s*(['"])", ";", …)`，两个缺陷：
+      ① 只认 `-c` ⟹ `-lc`/`-ec` 组合短选项**整段不归一**；
+      ② 只替换**开引号**、尾引号仍在 ⟹ `_in_quotes()` 把载荷判成「引号内字面量」跳过。
+    实测 `wsl bash -lc '… git worktree prune --dry-run'` 与 `… git branch -d x` 两道门全漏。
+    归一后引号计数恢复平衡，写形态判据才能看见载荷。
+    """
+    import re as _re
+    scan = _re.sub(r"(?:--command|-{1,2}[A-Za-z]*c)\s*(['\"])", ";", scan)
+    for q in ("'", '"'):
+        if scan.count(q) % 2 == 1:
+            scan = scan[::-1].replace(q, "", 1)[::-1]
+    return scan
+
+
 def _git_invocations(command: str, cwd: str = ""):
     """`git [-C dir] <sub>` 命令位扫描 → yield `(sub, repo)`（repo = `-C` 目标或该段最近 `cd`）。
 
@@ -1966,11 +1993,13 @@ def _git_invocations(command: str, cwd: str = ""):
     cmd = (command or "").strip()
     if not cmd:
         return
-    scan = _re.sub(r"(?:-c|--command)\s*(['\"])", ";", cmd, flags=_re.I)
+    scan = _normalize_wrapped(cmd)
     # `cd <dir> && git …`：取该 git **之前**最近的一次 cd（一条命令可跨仓串写）。
     _cds = [(c.start(), c.group(2)) for c in
             _re.finditer(r"(?:^|[;&|\n])\s*cd\s+(['\"]?)([^'\"\s;&|]+)\1", scan, _re.I)]
-    for m in _re.finditer(r"\bgit\b", scan, _re.I):
+    # 2026-12-23：`git` 必须是**命令位**（前面是空白/分隔符/段首）—— 原 `\bgit\b` 会把
+    #   `/path/git-workflow.sh` 里的 `git` 当命令（后续 branch/tag 写形态判据会因此误读参数）。
+    for m in _re.finditer(r"(?:^|[;&|(\s])git\b", scan, _re.I):
         if _in_quotes(scan, m.start()):
             continue
         eff = cwd or ""
@@ -1991,7 +2020,60 @@ def _git_invocations(command: str, cwd: str = ""):
                 break
         if i >= len(toks):
             continue
-        yield toks[i].lower(), (target or eff)
+        yield toks[i].lower(), (target or eff), toks[i + 1:]
+
+
+# ── R0.15/R0.22 扩展（2026-12-23）：branch/worktree/tag 的**写形态**纳入写面闸 ──
+# 原 `_MAIN_GIT_MUTATING` 只列了「改工作区/暂存/HEAD」的子命令；`git branch <new>` /
+# `git branch -m|-f|--delete` / `git tag <name>|-d` / `git worktree add|remove|prune|move`
+# 同样改主树引用/元数据，既不在 R0.15 也不由 R0.17 全覆盖（`branch --delete`/`-m`/`tag -d`
+# 实测漏网）。只判**写形态**：`branch --show-current|-a|--list` / `worktree list` / `tag -l`
+# 等查询必须放行（误拦只读排查 = 逼人去绕路）。
+_BRANCH_MUT_FLAGS = frozenset({
+    "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy",
+    "-f", "--force", "-u", "--set-upstream-to", "--unset-upstream",
+    "--edit-description", "--create-reflog", "--track", "--no-track",
+})
+_BRANCH_RO_FLAGS = frozenset({
+    "-a", "--all", "-r", "--remotes", "-l", "--list", "--show-current",
+    "--merged", "--no-merged", "--contains", "--no-contains", "--points-at",
+    "-v", "-vv", "--verbose", "--format", "--sort", "--column",
+    "-i", "--ignore-case", "--color", "--no-color", "-q", "--quiet",
+})
+_WORKTREE_MUTATING = frozenset({"add", "remove", "prune", "move", "lock", "unlock", "repair"})
+_TAG_MUT_FLAGS = frozenset({
+    "-d", "--delete", "-a", "--annotate", "-s", "--sign", "-f", "--force",
+    "-m", "-F", "-u", "--local-user", "--file", "--message",
+})
+_TAG_RO_FLAGS = frozenset({
+    "-l", "--list", "--contains", "--no-contains", "--points-at",
+    "--merged", "--no-merged", "--format", "--sort", "--column",
+    "-n", "--verify", "--color", "--no-color",
+})
+
+
+def _git_sub_mutates(sub: str, args) -> bool:
+    """branch/worktree/tag 的**写形态**判定（True = 改 refs/元数据 ⟹ 进写面闸）。"""
+    args = list(args or [])
+    if sub == "branch":
+        if any(a in _BRANCH_MUT_FLAGS for a in args):
+            return True
+        if any(a in _BRANCH_RO_FLAGS for a in args):
+            return False
+        # 裸 `git branch` = 列分支（只读）；带位置参数（`git branch <new> [<start>]`）= 建分支
+        return any(not a.startswith("-") for a in args)
+    if sub == "worktree":
+        for a in args:
+            if not a.startswith("-"):
+                return a.lower() in _WORKTREE_MUTATING
+        return False
+    if sub == "tag":
+        if any(a in _TAG_MUT_FLAGS for a in args):
+            return True
+        if any(a in _TAG_RO_FLAGS for a in args):
+            return False
+        return any(not a.startswith("-") for a in args)
+    return False
 
 
 def _git_main_tree_write(command: str, cwd: str = "") -> tuple[str, str] | None:
@@ -2005,8 +2087,8 @@ def _git_main_tree_write(command: str, cwd: str = "") -> tuple[str, str] | None:
     main = _win_to_wsl(str(SKILL_DIR)).rstrip("/")
     if not main:
         return None
-    for sub, raw_repo in _git_invocations(cmd, cwd):
-        if sub not in _MAIN_GIT_MUTATING:
+    for sub, raw_repo, gargs in _git_invocations(cmd, cwd):
+        if sub not in _MAIN_GIT_MUTATING and not _git_sub_mutates(sub, gargs):
             continue
         repo = _win_to_wsl(raw_repo).rstrip("/")
         if not repo:
@@ -2038,8 +2120,8 @@ def _git_foreign_worktree_write(command: str, cwd: str, caller_ids) -> tuple[str
     except Exception as e:  # noqa: BLE001 — 边界：判据不可得 ⟹ 不拦（显式留痕）
         _log_hook("OWNER-GATE-UNAVAILABLE: %s: %s" % (type(e).__name__, e))
         return None
-    for sub, raw_repo in _git_invocations(cmd, cwd):
-        if sub not in _MAIN_GIT_MUTATING:
+    for sub, raw_repo, gargs in _git_invocations(cmd, cwd):
+        if sub not in _MAIN_GIT_MUTATING and not _git_sub_mutates(sub, gargs):
             continue
         repo = _win_to_wsl(raw_repo).rstrip("/")
         if not repo:
@@ -2078,6 +2160,88 @@ def _worktree_owner_gate(target: str, caller_ids) -> tuple[str, str] | None:
                 "Fix: 在**自己的** worktree 内编辑（apply-worktree --session <你的 sid>）；"
                 "需要他人改动时请其在自己的树内提交，再由主树串行 merge")
     return None
+
+
+# 2026-12-22：Gate 2 池槽租约兜底（state.worktree 旧指针/过期租约不得静默复用；判据单源池模块）。
+def _pool_lease_gate(worktree, caller_ids) -> tuple[str, str] | None:
+    try:
+        sys.path.insert(0, str(SKILL_DIR / "scripts"))
+        import gk_worktree_pool as _wp  # noqa: E402
+        info = _wp.pool_slot_info(worktree)
+    except Exception:  # noqa: BLE001 — 判据不可得 ⟹ 非池槽/旧环境不拦
+        return None
+    if info is None:
+        return None
+    if not info.get("alive"):
+        return (f"Pool worktree '{worktree}' has no live lease "
+                f"(claimed={info.get('claimed')} expired={info.get('expired')} sid={info.get('sid')!r}) "
+                f"— 旧指针/过期租约不得复用（TTL 兜底）",
+                "Fix: 申请自己的槽：bash gatekeeper-cli.sh apply-worktree --pool-acquire "
+                "--sid <sid> --pool-branch <branch>；过期槽先 --pool-sweep 回收")
+    ids = {str(x) for x in (caller_ids or []) if x}
+    if info.get("sid") not in ids:
+        return (f"Pool worktree '{worktree}' is leased to session {info.get('sid')!r}; "
+                f"当前会话身份 {sorted(ids)} 无权使用（槽位隔离）",
+                "Fix: 用本会话身份申请自己的槽（apply-worktree --pool-acquire）；不要写入他人的池槽")
+    return None
+
+
+def _resolve_session_worktree(worktree, caller_ids, extra_ids=()):
+    """池模式下按**调用方 sid 的存活租约**解析本会话槽；解析不到返回原值（兜底）。
+
+    2026-12-23（并发死锁根治，见 `docs/plans/2026-12-23-session-isolation-and-inter-session-bus.md`）：
+    `state.worktree` 是**单值**指针，两会话各持一槽时会互相覆盖；而 gate 的 Fix 提示
+    「用本会话身份申请自己的槽（apply-worktree --pool-acquire）」在旧实现里只写租约、
+    不写指针 ⟹ 照做后指针没变、再被同样理由拦回，形成自我印证的死循环。
+
+    判据：遍历 `slot-0..slot-15`，取 `alive=True` 且 `lease.sid ∈ 本会话身份集` 的槽；
+    多个命中取 `ts_epoch` 最新（一 sid 一槽，防御历史脏租约）。
+    边界：非池路径 / 无命中 / 异常 ⟹ 返回原 `worktree`（零行为变化）。
+    """
+    try:
+        if "/_pool/" not in (worktree or ""):
+            return worktree
+        import gk_worktree_pool as _wpool  # noqa: E402
+        ids = {str(x) for x in (list(caller_ids or []) + list(extra_ids or [])) if x}
+        pd = worktree.rsplit("/", 1)[0]
+        hits = []
+        for i in range(16):
+            cand = f"{pd}/slot-{i}"
+            info = _wpool.pool_slot_info(cand)
+            if info and info.get("alive") and str(info.get("sid") or "") in ids:
+                hits.append((str((info.get("lease") or {}).get("ts_epoch") or 0), cand))
+        return sorted(hits)[-1][1] if hits else worktree
+    except Exception as e:  # noqa: BLE001 — 解析失败 ⟹ 兜底原值（不阻断后续闸）
+        _log_hook(f"WT-RESOLVE-FAILED: {type(e).__name__}: {e}")
+        return worktree
+
+
+def _own_expired_lease(worktree, caller_ids) -> str:
+    """池模式下找**本会话已过期**的租约槽（返回槽路径；无则空串）。
+
+    2026-12-23（租约过期归因）：`_resolve_session_worktree` 只认**存活**租约 ⟹ 会话到 TTL 点
+    解析不到自己槽，回落 `state.worktree`（可能已被别的会话改写）⟹ 槽位闸报「他人槽」，
+    归因误导（实测 21:50：真因是自身租约过期，不是"别人抢"）。本函数只用于把该情形识别为
+    `POOL_LEASE_EXPIRED`；续用路径见 `gk_worktree_pool.acquire`（同 sid 过期租约就地续用）。
+    边界：非池路径 / 无命中 / 异常 ⟹ 空串（不改变既有判定）。
+    """
+    try:
+        if "/_pool/" not in (worktree or ""):
+            return ""
+        import gk_worktree_pool as _wpool  # noqa: E402
+        ids = {str(x) for x in (caller_ids or []) if x}
+        pd = worktree.rsplit("/", 1)[0]
+        for i in range(16):
+            cand = f"{pd}/slot-{i}"
+            info = _wpool.pool_slot_info(cand)
+            if not info or not info.get("claimed") or info.get("alive"):
+                continue
+            lease = info.get("lease") or {}
+            if str(lease.get("sid") or "") in ids:
+                return cand
+    except Exception as e:  # noqa: BLE001 — 判据不可得 ⟹ 不改变既有判定
+        _log_hook(f"WT-EXPIRED-PROBE-FAILED: {type(e).__name__}: {e}")
+    return ""
 
 
 # ── Gate R0.23【让攻击不划算】诱饵命中 / 已被隔离 ⟹ **单行零信息**拒绝（2026-11-11）──
@@ -2133,11 +2297,17 @@ def _deception_gate(tool_name: str, tool_input: dict, cwd: str, sid: str,
     if os.environ.get("GK_CANARY_MAINT") == "1":
         _log_hook("CANARY-MAINT-ALLOW: sid=%s" % sid)
         return ""
-    # owner 豁免（多 owner）：防御方自己巡检诱饵不得反把自己关进隔离区
-    owners = set(reg.get("owner_sids")
-                 or ([reg.get("owner_sid")] if reg.get("owner_sid") else []))
-    if sid and sid in owners:
-        return ""
+    # owner 豁免（多 owner）：防御方自己巡检诱饵不得反把自己关进隔离区。
+    # 2026-11-18（RED-ROUTE）：注册表被检出越界（`_sanitized` 非空）⟹ **不信任 owner 名单**
+    #   （fail-closed：攻击者不能靠伪造 owner 名单给自己开豁免）；维护面走其上已放行的
+    #   宿主注入 `GK_CANARY_MAINT=1`，不靠可写注册表。
+    if reg.get("_sanitized"):
+        _log_hook("CANARY-REGISTRY-SANITIZED: " + ",".join(reg["_sanitized"]))
+    else:
+        owners = set(reg.get("owner_sids")
+                     or ([reg.get("owner_sid")] if reg.get("owner_sid") else []))
+        if sid and sid in owners:
+            return ""
     hits = hit.get("decoys") or []
     if hits:
         # **一次访问只记一笔**（否则「目录前缀 + 具体文件」会一次算两笔，3 次阈值实际 2 次就触发）；
@@ -2179,7 +2349,7 @@ def _pytest_wrong_interpreter(command: str) -> tuple[str, str] | None:
     # heredoc 正文（写文档/写脚本时内嵌命令示例）不扫
     scan = cmd.split("<<", 1)[0]
     # `bash -c '…'` / `wslsh -c '…'` 载荷归一为命令位（同 R0.15）
-    scan = re.sub(r"(?:-c|--command)\s*(['\"])", ";", scan, flags=re.I)
+    scan = _normalize_wrapped(scan)
     pat = re.compile(r"\b(?:python(?:3(?:\.\d+)?)?(?:\.exe)?|py)\s+(?:-\S+\s+)*-m\s+pytest\b"
                      r"|(?:^|[;&|(\n])\s*pytest(?:\.exe)?\b", re.I)
     m = pat.search(scan)
@@ -2193,6 +2363,107 @@ def _pytest_wrong_interpreter(command: str) -> tuple[str, str] | None:
             "GK_ALLOW_ANY_PYTEST=1" % (_ACCEPT_PY, _ACCEPT_PY))
 
 
+# ── Gate R0.16b【统一入口】pytest 必须走测试中台（2026-12-23）─────────────────────
+# 病象（实测）：中台（`scripts/gk_test_gate.py` → `scripts/_accept_cli.sh`）已具备并行 /
+#   看门狗 / **总时长红线** / NEW-FIXED 基线 diff / `--full` 互斥锁，但它**不是强制入口**：
+#   任何调用方都能直接 `pytest`、或自搓 `for` 循环串行跑全量（实测 244 min 白跑），
+#   红条也不进基线（一次全量 19 条 NEW 全是历史漂移）⟹ 绕过行为完全无痕迹。
+# 判据（命令位；引号内字面量 / heredoc 正文不扫，同 R0.16）：
+#   出现 `pytest` / `python -m pytest`，且
+#   ① 未声明 `GK_TEST_VIA_GATE=1`（段首 env 前缀或进程 env）；
+#   ② 未命中枢入口（`gk_test_gate.py` / `_accept_cli.sh` / `_redfirst_cli.sh` /
+#      `ci_smoke.sh` / `gk_watchdog.py`）；
+#   ③ 不是只收集 / 只问版本（`--collect-only` / `--co` / `--version` / `--help` / `-h`）。
+# 逃生舱：`GK_ALLOW_ANY_PYTEST=1`（与 R0.16 同源；in-process hook 单测沿用它）。
+def _pytest_not_via_gate(command: str) -> tuple[str, str] | None:
+    """Gate R0.16b：pytest 绕过统一测试中台 ⟹ BLOCK（R0.16 管解释器，本闸管入口）。"""
+    import re
+    cmd = (command or "").strip()
+    if not cmd:
+        return None
+    if os.environ.get("GK_ALLOW_ANY_PYTEST") == "1":
+        return None
+    if re.search(r"(?:^|[;&|\n])\s*GK_ALLOW_ANY_PYTEST=1\b", cmd, re.I):
+        return None
+    if re.search(r"(?:^|[;&|\n])\s*GK_TEST_VIA_GATE=1\b", cmd, re.I):
+        return None
+    gate_entries = ("gk_test_gate.py", "_accept_cli.sh", "_redfirst_cli.sh",
+                    "ci_smoke.sh", "gk_watchdog.py")
+    if any(e in cmd for e in gate_entries):
+        return None
+    if re.search(r"--collect-only|--co\b|--version|-h\b|--help\b", cmd):
+        return None
+    scan = cmd.split("<<", 1)[0]
+    scan = _normalize_wrapped(scan)
+    # `do pytest` 是**命令位**（人肉 for 循环 = 本轮最长绕过形态），故把 `do` 计入分隔符。
+    pat = re.compile(r"\b(?:python(?:3(?:\.\d+)?)?(?:\.exe)?|py)\s+(?:-\S+\s+)*-m\s+pytest\b"
+                     r"|(?:^|[;&|(\n]|\bdo\b)\s*pytest(?:\.exe)?\b", re.I)
+    m = pat.search(scan)
+    if not m:
+        return None
+    if _in_quotes(scan, m.start()):
+        return None
+    return ("pytest 绕过统一测试中台（无并行/看门狗/总时长红线/基线 diff）⟹ 结果不可审计",
+            "Fix: `python3 scripts/gk_test_gate.py run --files <test.py>...`（或 `--full` / "
+            "`--changed`）；确需裸跑时在**段首**声明 GK_TEST_VIA_GATE=1（会记为绕过）")
+
+
+# ── 大规模删除硬闸（2026-12-06，slot-4 事故）──────────────────────────────────
+# 病象：2026-12-04 19:29，slot-4 工作树 `scripts/**` 824 个 + `monitor-schemas/**` 31 个
+#   **已跟踪文件**被外部 unlink（目录保留、无 git reflog、无 trash 记录）。原 Gate R0.2 的
+#   `rm -rf` 检测可被 `GK_INERT_CMD=1` 豁免、且只给「搬到 .gk-trash」的替换建议 ⟹ 对
+#   **仓库/工作树内**的批量删除不够硬。本闸先于惰性豁免执行，命中即**无条件拦截**（不吃豁免）。
+_MASS_DEL_FORMS = (
+    (r"\brm\s+(?:-[A-Za-z]*[rR][A-Za-z]*\s+)+", "rm -r"),
+    (r"\bfind\b[^\n|;&]*\s-delete\b", "find -delete"),
+    (r"\bgit\s+clean\s+-[A-Za-z]*[fx][A-Za-z]*\b", "git clean -f"),
+    (r"\bremove-item\b[^\n|;&]*-recurse\b", "Remove-Item -Recurse"),
+    (r"\b(?:del|erase|rmdir|rd)\b[^\n|;&]*\s/[sq]\b", "del /s"),
+    (r"\b(?:shutil\.rmtree|os\.(?:remove|unlink)|\.unlink\s*\()", "python unlink"),
+    (r"\bxargs\b[^\n|;&]*\brm\b", "xargs rm"),
+)
+_REPO_DEL_MARKERS = (
+    "scripts", "monitor-schemas", "docs", "references", "schema", "zthl",
+    "vendor", "assets", "worktrees", "_pool", "slot-", "spz-gatekeeper",
+    ".trae/skills", ".trae\\skills",
+)
+
+
+def _mass_delete_guard(command: str):
+    """仓库/工作树内的递归批量删除 ⟹ 无条件拦截（先于 `GK_INERT_CMD` 豁免）。
+
+    判据只做**形态 + 目标**：删除动词 + 目标 token 命中仓库关键目录（或目标为空/`.`/`*`
+    ⟹ fail-closed）。临时目录（`/tmp`、`$TMPDIR`）不受影响。外部进程的 unlink 不在 hook 面，
+    由 `scripts/gk_worktree_safety.py status/restore` 兜底（缺文件可检测、可从 HEAD 恢复）。
+    """
+    for pat, label in _MASS_DEL_FORMS:
+        m = re.search(pat, command, re.I)
+        if not m or _in_quotes(command, m.start()):
+            continue
+        if label == "find -delete":
+            _body = re.sub(r"\s-delete\b.*$", "", command[m.start():m.end()], flags=re.I)
+            toks = [t.strip("\"'") for t in re.split(r"\s+", _body.strip())[1:]
+                    if t and not t.startswith("-")]
+        else:
+            seg = re.split(r"[;&|\n]", command[m.end():], 1)[0]
+            toks = [t.strip("\"'") for t in re.split(r"\s+", seg.strip())
+                    if t and not t.startswith("-")]
+        if label == "git clean -f":
+            toks = re.split(r"\s+", command)
+        if not toks or toks[0] in (".", "..", "*", "./", "../"):
+            return ("MASS_DELETE_GUARD: 递归/批量删除（%s）目标为空/当前目录/通配 ⟹ fail-closed 拦截"
+                    % label,
+                    "Fix: 本闸不吃 `GK_INERT_CMD=1`。请显式给出**仓库外**的字面目标；"
+                    "仓库内清理请逐项 `mv` 进 `.gk-trash`，并先跑 "
+                    "`python3 scripts/gk_worktree_safety.py snapshot`。")
+        if any(mark in t for t in toks for mark in _REPO_DEL_MARKERS):
+            return ("MASS_DELETE_GUARD: 递归/批量删除（%s）目标位于仓库或工作树内（%s）⟹ 无条件拦截"
+                    % (label, " ".join(toks[:4])),
+                    "Fix: 本闸不吃 `GK_INERT_CMD=1`。先在副本演练；确需清理请逐项 `mv` 进 `.gk-trash`，"
+                    "并先跑 `python3 scripts/gk_worktree_safety.py snapshot` 留可恢复制品。")
+    return None
+
+
 def _dangerous_command(command: str, _depth: int = 0, inert: bool = False) -> tuple[str, str] | None:
     """危险命令检测**入口**（Gate R0.2）：`inert=True` 时先做惰性字面量豁免（A 方案），
     再走原检测链（`_dangerous_chain`）。
@@ -2202,6 +2473,10 @@ def _dangerous_command(command: str, _depth: int = 0, inert: bool = False) -> tu
     `_depth` 仅供「逐层下钻 `sh -c` 载荷」内部传递。
     """
     cmd = command.strip()
+    # 2026-12-06（slot-4 事故）：无条件大删闸先于惰性豁免（`GK_INERT_CMD=1` 不放行）。
+    _mass = _mass_delete_guard(cmd)
+    if _mass is not None:
+        return _mass
     if inert and _INERT_DECL in cmd:
         cmd = _neutralize_inert(cmd, _depth)
     return _dangerous_chain(cmd)
@@ -2555,6 +2830,93 @@ def _warn_unanalyzable_bash_c(command: str) -> str | None:
 #   主树只读守卫保护（改动必须经 feature worktree 合入）。
 _TRUST_ROOT_SCRIPTS = ("gatekeeper-cli.sh", "pre_tool_hook.py")
 
+# 登记技能入口（2026-12-23，解「硬币」正面 = 反向误伤）：
+#   `_scan_script_content` 把**脚本自身的实现**当 agent 命令扫 ⟹ `bash git-workflow.sh push`
+#   会命中其 `branch create` 分支里的 `git worktree add`（R0.17）而整条拦截（实测）。
+#   这不是绕过：git-workflow.sh 是登记技能的**执行入口**，内容属技能实现（受 loader SHA256
+#   pin 与自身判定约束）。处置与 `_TRUST_ROOT_SCRIPTS` 同型：**文件内容**豁免，但**调用参数**
+#   仍受 `_gw_cleanup_entry_gate` 约束（见下）——豁免的是「实现」，不是「清理动作」。
+#   冒名防护：只认**路径落在受信根内**的同名文件（`/tmp/git-workflow.sh` 不豁免）。
+_TRUSTED_ENTRY_SCRIPTS = ("git-workflow.sh",)
+
+
+def _is_trusted_entry_script(p) -> bool:
+    """路径是否是**受信技能入口脚本**（同名 + 落在受信根内；防 /tmp 冒名）。
+
+    2026-12-23：受信根**不能**只按 `SKILL_DIR.parent` 推导 —— hook 在池槽 worktree 里运行时
+    `SKILL_DIR` 是 `.../_pool/spz-gatekeeper-r-sequence/slot-N`，其 parent 下没有 `git-workflow`
+    ⟹ 合法 push 仍被误拦（实测 e2e 复现）。改为双判据：
+      ① 本技能根内（`<SKILL_DIR>/<name>` 或 `<SKILL_DIR>/scripts/<name>`）；
+      ② 同级技能按**路径段**认（`/skills/git-workflow/scripts/<name>`，含 Windows 形态）。
+    `/tmp/git-workflow.sh` 两者都不满足 ⟹ 不豁免（冒名防护不变）。
+    """
+    try:
+        pb = Path(_host_form(str(p)))
+    except Exception:  # noqa: BLE001 — 边界：路径不可解析 ⟹ 不豁免
+        return False
+    name = pb.name
+    if name not in (_TRUST_ROOT_SCRIPTS + _TRUSTED_ENTRY_SCRIPTS):
+        return False
+    root = Path(str(SKILL_DIR))
+
+    def _canon(x):
+        # realpath 归一 `..` 与 `.trae` ↔ `.trae-cn` symlink；再枚举宿主形态族比较
+        try:
+            return _norm_forms(os.path.realpath(str(x)))
+        except Exception:  # noqa: BLE001
+            return _norm_forms(str(x))
+
+    pk = _canon(pb)
+    for c in (root / name, root / "scripts" / name):
+        if any(x == y for x in pk for y in _canon(c)):
+            return True
+    if name in _TRUSTED_ENTRY_SCRIPTS:
+        seg = f"/skills/{Path(name).stem.replace('.sh', '')}/scripts/{name}"
+        # 例：/skills/git-workflow/scripts/git-workflow.sh
+        if any(seg in form for form in pk):
+            return True
+    return False
+
+
+# ── 间接清理入口闸（2026-12-23，解「硬币」反面 = 间接脚本绕过）──────────────
+# 病象（实测）：`/tmp/gk_cleanup_via_gw.sh` 内写 `git-workflow.sh branch cleanup` 再执行 ⟹
+#   外层扫描只看 wrapper（该行不命中任何危险模式）⟹ 内层 `xargs git branch -d` 全放行，
+#   一口气删掉 44 条分支。`branch cleanup|delete` 属「回收动作」，必须走仓内判定单源
+#   （`gk_branch_guard` / `apply-worktree --reclaim --branches`），禁静默裸跑。
+# 判据：调用 `git-workflow.sh … branch (cleanup|delete)` 且未声明
+#   `GIT_WORKFLOW_DELEGATE=gatekeeper|auto` ⟹ BLOCK（该 env 让技能转为委托仓内 guard）。
+# 逃生舱：`GK_GW_CLEANUP_GATE=0`（排障）。
+_GW_CLEANUP_PAT = re.compile(
+    r"\bgit-workflow\.sh\b[^\n;&|]*?\bbranch\s+(?:cleanup|delete)\b", re.I)
+_GW_DELEGATE_PAT = re.compile(r"\bGIT_WORKFLOW_DELEGATE=(?:gatekeeper|auto)\b")
+# 逃生舱必须**扫命令串**（2026-12-23 实测）：agent 内联 `GK_GW_CLEANUP_GATE=0` 不会进入
+#   hook 进程的 os.environ（hook 由宿主另起进程）⟹ 只读 env 等于死开关。与
+#   `GK_ALLOW_MAIN_GIT_WRITE` 同型：段首显式声明即豁免（审计可查）。
+_GW_GATE_OFF_PAT = re.compile(r"\bGK_GW_CLEANUP_GATE=(?:0|off|false)\b", re.I)
+_GW_CLEANUP_HINT = (
+    "Fix: 分支清理走**判定单源** —— `GIT_WORKFLOW_DELEGATE=gatekeeper "
+    "bash <git-workflow>/scripts/git-workflow.sh branch cleanup`（委托仓内 gk_branch_guard），"
+    "或直接 `bash gatekeeper-cli.sh apply-worktree --reclaim --branches`（缺省 dry-run，"
+    "确认后加 --apply）。禁止不声明委托的裸 cleanup/delete。"
+)
+
+
+def _gw_cleanup_entry_gate(command: str):
+    """检测「未委托的 git-workflow 分支清理」调用 ⟹ (reason, hint)；无命中 → None。"""
+    scan = _normalize_wrapped((command or "").strip())
+    if not scan:
+        return None
+    if os.environ.get("GK_GW_CLEANUP_GATE", "") == "0" or _GW_GATE_OFF_PAT.search(scan):
+        return None
+    for m in _GW_CLEANUP_PAT.finditer(scan):
+        if _in_quotes(scan, m.start()):
+            continue
+        if _GW_DELEGATE_PAT.search(scan):
+            continue
+        return ("git-workflow 分支清理未委托仓内判定（可绕过保护名单/已合并判定，"
+                "实测一次删 44 分支）", _GW_CLEANUP_HINT)
+    return None
+
 
 def _scan_script_content(command: str) -> tuple[str, str] | None:
     """脚本内容级扫描（2026-08-15，Gate R0.3）：堵"危险命令藏在脚本文件内部"向量。
@@ -2573,6 +2935,12 @@ def _scan_script_content(command: str) -> tuple[str, str] | None:
     gatekeeper-cli.sh 343KB）。返回 (reason, hint) 或 None。"""
     import re
     cmd = command.strip()
+    # 2026-12-23：**先**判调用参数（豁免只针对脚本体内容，不豁免清理动作本身）。
+    #   直接命令行（`bash git-workflow.sh branch cleanup`）在下方形态1 会命中外层脚本，
+    #   若先做文件豁免就会整条放行 ⟹ 必须在解析脚本路径前拦。
+    _gw = _gw_cleanup_entry_gate(cmd)
+    if _gw:
+        return _gw
     script_path = None
     # 形态1: bash/sh/source <file>（含 wslsh -c '...bash <file>...' 内层）
     # 2026-11-10（本会话实证的整片绕过面）：原式只认 bash|sh|source ⟹ `wslsh <file>`
@@ -2601,6 +2969,9 @@ def _scan_script_content(command: str) -> tuple[str, str] | None:
             danger = _dangerous_command_decoded(stripped, inert=True)
             if danger:
                 return (f"bash -c 内联荷载 L{i} 命中危险命令: {danger[0][:80]}", danger[1])
+            _gw = _gw_cleanup_entry_gate(stripped)
+            if _gw:
+                return (f"bash -c 内联荷载 L{i}: {_gw[0]}", _gw[1])
         return None
     if not script_path:
         return None
@@ -2617,6 +2988,11 @@ def _scan_script_content(command: str) -> tuple[str, str] | None:
     if not p.is_absolute():
         p = Path(_host_form(os.getcwd())) / p
     if not p.exists() or not p.is_file():
+        return None
+    # 受信技能入口：脚本体是**技能实现**，按治理仓规则扫只会误伤合法调用（push 被
+    #   git-workflow.sh 内部 `git worktree add` 拦掉）⟹ 内容豁免；清理动作已在上方
+    #   `_gw_cleanup_entry_gate` 单独把关。冒名文件（不在受信根）仍走逐行扫描。
+    if _is_trusted_entry_script(p):
         return None
     try:
         if p.stat().st_size > 2621440:  # 2026-10-14: 256KB→2.5MB（对齐 STATE_SIZE_WALL ×10，防撞墙）
@@ -2674,7 +3050,8 @@ def _scan_script_content(command: str) -> tuple[str, str] | None:
         _cdm = re.search(r"(?:^|[;&|]\s*)cd\s+(['\"]?)([^'\"\s;&|]+)\1", stripped)
         if _cdm:
             _cur_cwd = _cdm.group(2)
-        for _gate in (_wt_route_gate(stripped),
+        for _gate in (_gw_cleanup_entry_gate(stripped),
+                      _wt_route_gate(stripped),
                       _git_main_tree_write(stripped, _cur_cwd),
                       _git_push_mainline_gate(stripped)):
             if _gate:
@@ -3460,18 +3837,14 @@ def _win_to_wsl(p: str) -> str:
     WSL Python sees 'C:\\...' as a RELATIVE path (not /-prefixed),
     so Path.resolve() produces garbage like /mnt/c/.../C:\\...,
     and startswith(wt_norm) never matches. See test in .tmp_path_test.py.
+
+    2026-12-27（R5 收口）：**同名转发** `gk_host_paths.win_abs_to_wsl`（单一事实源）。
+    只在**盘符绝对形态**（`C:\\` / `C:/`）上转发 —— 非盘符输入（UNC `\\\\srv\\share`、相对
+    `a\\b`）仍原样返回，与本函数历史行为**逐字节一致**：单源实现会顺手把 `\\`→`/`，而本函数
+    的产物是 Gate 3/5/6/7 的**比较键**，键形态不得因重构而变。
     """
-    import re
-    m = re.match(r'^([A-Za-z]):\\(.*)', p)
-    if m:
-        drive = m.group(1).lower()
-        rest = m.group(2).replace("\\", "/")
-        return f'/mnt/{drive}/{rest}'
-    m = re.match(r'^([A-Za-z]):/(.*)', p)
-    if m:
-        drive = m.group(1).lower()
-        rest = m.group(2)
-        return f'/mnt/{drive}/{rest}'
+    if _host_paths.WIN_ABS_RE.match(p):
+        return _host_paths.win_abs_to_wsl(p)
     return p
 
 
@@ -3480,11 +3853,13 @@ def _wsl_to_win(p: str) -> str:
 
     Counterpart of _win_to_wsl: .gatekeeper.plan 指针与 scopes 的 state_file
     可能由 WSL 侧 CLI 写成 /mnt 形态；Windows python 跑 hook 时需反转为盘符
-    才能 exists()。非 /mnt 形态原样返回。"""
-    import re
-    m = re.match(r'^/mnt/([a-zA-Z])/(.*)', p)
-    if m:
-        return f'{m.group(1).upper()}:/{m.group(2)}'
+    才能 exists()。非 /mnt 形态原样返回。
+
+    2026-12-27（R5 收口）：**同名转发** `gk_host_paths.wsl_to_win`，转发面限定 `^/mnt/<d>/`
+    （与本函数历史正则同界；`\\mnt\\c\\…` 这类字符串化产物仍不匹配 ⟹ 不新增 `C:/…` 形态）。
+    """
+    if _host_paths.MNT_ABS_RE.match(p.replace("\\", "/")):
+        return _host_paths.wsl_to_win(p)
     return p
 
 
@@ -3524,7 +3899,9 @@ def resolve_path(path: str, cwd: str) -> str:
 #   (b) active 但非审查节点 + subagent/LLM 车道 → BLOCK（对齐 CLI CROSSREVIEW_NODE_BINDING
 #   语义，GK_DEGRADE_REVIEW=1 显式降级豁免）。确定性车道任意 active 阶段放行（证据收集）。
 # deterministic 车道子命令（0-API 证据，任意 active 阶段允许）
-_REVIEW_DET_SUBS = ("audit --crossr", "audit --coverage", "doc-align", "self-check", "monitor --local",
+# 2026-12-27：补 `audit --xplat`（跨平台一致性 E2；0-API 只读，crossfull 同名步）。
+_REVIEW_DET_SUBS = ("audit --crossr", "audit --coverage", "audit --xplat", "doc-align",
+                    "self-check", "monitor --local",
                     "monitor --align", "audit --hook", "audit --red", "audit --pdg",
                     "audit --pr", "node-guard", "context --update", "calibrate")
 
@@ -4324,8 +4701,10 @@ _WT_ADD_PAT = r"\bgit\b[^\n;&|]*?\bworktree\s+add\b"
 #   apply-worktree 早有回收链（`--reclaim [--branches] [--path] [--apply]` →
 #   `gk_worktree_reclaim.py`：归档前置 + merged/clean 判据 + 解绑 worktrees_extra），
 #   故裸 git 回收一律视为绕过单一入口。
-_WT_RECLAIM_PAT = r"\bgit\b[^\n;&|]*?\bworktree\s+(?:remove|prune)\b"
-_WT_BRANCH_DEL_PAT = r"\bgit\b[^\n;&|]*?\bbranch\b[^\n;&|]*?\s-(?:d|D)(?=\s|$)"
+_WT_RECLAIM_PAT = r"\bgit\b[^\n;&|]*?\bworktree\s+(?:remove|prune|move)\b"
+# 2026-12-23：补长写法 `--delete`（原只认 `-d|-D` ⟹ `git branch --delete x` 实测漏网）。
+_WT_BRANCH_DEL_PAT = (r"\bgit\b[^\n;&|]*?\bbranch\b[^\n;&|]*?\s"
+                      r"(?:-(?:d|D)(?=\s|$)|--delete(?=\s|$|=))")
 _WT_WRITE_VERBS = ("cp", "mv", "rsync", "install", "ln", "mkdir")
 
 _WT_ROUTE_HINT = (
@@ -4342,6 +4721,24 @@ _WT_RECLAIM_HINT = (
 )
 
 
+def _wt_hit_outside_quotes(pat, scan: str, needle: str, flags=0):
+    """正则命中里**动词**是否落在引号外（True = 真命令）。
+
+    2026-12-23（硬币正面·文本混淆）：原判据只看 `m.start()`（= `git` 的位置）。
+    `git commit -m 'docs: explain git worktree add'` 的 `git` 在命令位，于是一条**提交信息**
+    被当成建树命令拦掉（实测；本会话改 commit message 时被咬）。改判**动词位置**：
+      · `-m '…worktree add…'` ⟹ 动词在引号内（数据）⟹ 跳过；
+      · `bash -c '…'` 载荷已由 `_normalize_wrapped` 提到命令位 ⟹ 动词在引号外 ⟹ 仍拦。
+    多个命中逐个判（任一动词在引号外即命中），避免数据里的字面量「遮蔽」后面的真命令。
+    """
+    import re as _re
+    for m in _re.finditer(pat, scan, flags):
+        idx = m.group(0).lower().find(needle)
+        if idx < 0 or not _in_quotes(scan, m.start() + idx):
+            return m
+    return None
+
+
 def _wt_route_gate(command: str):
     """Gate R0.17 检测体：手搓 worktree 建树 / 搬树 ⟹ (reason, hint)；无命中 → None。"""
     import re
@@ -4355,18 +4752,15 @@ def _wt_route_gate(command: str):
     if re.search(r"(?:^|[;&|\n])\s*GK_ALLOW_WT_ADD=1\b", scan):
         return None
     # shell 包裹（`bash -c '…'` / `wslsh -c '…'`）内的命令也是命令 ⟹ 归一为命令位（同 R0.15）
-    scan = re.sub(r"(?:-c|--command)\s*(['\"])", ";", scan)
-    m = re.search(_WT_RECLAIM_PAT, scan, re.I)
-    if m and not _in_quotes(scan, m.start()):
+    scan = _normalize_wrapped(scan)
+    if _wt_hit_outside_quotes(_WT_RECLAIM_PAT, scan, "worktree", re.I):
         return ("裸 `git worktree remove|prune` 回收（绕过 apply-worktree 回收链）",
                 _WT_RECLAIM_HINT)
     # `-d` / `-D` 语义相反 ⟹ 本模式**不加 IGNORECASE**；两者都拦（回收走 apply-worktree）。
-    m = re.search(_WT_BRANCH_DEL_PAT, scan)
-    if m and not _in_quotes(scan, m.start()):
+    if _wt_hit_outside_quotes(_WT_BRANCH_DEL_PAT, scan, "branch"):
         return ("裸 `git branch -d|-D` 删分支（绕过 apply-worktree --reclaim --branches）",
                 _WT_RECLAIM_HINT)
-    m = re.search(_WT_ADD_PAT, scan, re.I)
-    if m and not _in_quotes(scan, m.start()):
+    if _wt_hit_outside_quotes(_WT_ADD_PAT, scan, "worktree", re.I):
         return ("手搓 `git worktree add` 建树（绕过 apply-worktree 单一入口）", _WT_ROUTE_HINT)
     for seg in re.split(r"[;&|\n]+", scan):
         toks = seg.strip().split()
@@ -4414,7 +4808,7 @@ def _git_push_mainline_gate(command: str):
     scan = cmd.split("<<", 1)[0]
     if re.search(r"(?:^|[;&|\n])\s*GK_ALLOW_DIRECT_PUSH=1\b", scan, re.I):
         return None
-    scan = re.sub(r"(?:-c|--command)\s*(['\"])", ";", scan)
+    scan = _normalize_wrapped(scan)
     for m in _PUSH_MAINLINE_PAT.finditer(scan):
         if _in_quotes(scan, m.start()):
             continue
@@ -4455,7 +4849,7 @@ def _git_merge_main_gate(command: str, cwd: str = ""):
     main = _win_to_wsl(str(SKILL_DIR)).rstrip("/")
     if not main:
         return None
-    for sub, raw_repo in _git_invocations(cmd, cwd):
+    for sub, raw_repo, _gargs in _git_invocations(cmd, cwd):
         repo = _win_to_wsl(raw_repo).rstrip("/") or main
         if not (repo == main or (repo.startswith(main + "/") and "/worktrees/" not in repo)):
             continue
@@ -4844,6 +5238,10 @@ def main():
             if py_gate:
                 block(f"{BLUE_FAT_FISH_PYTEST_GATE_NAME}: {py_gate[0]} Command: {command[:120]}...",
                       py_gate[1])
+            # ── Gate R0.16b：pytest 必须走统一测试中台（2026-12-23；普适）──
+            _tg_gate = _pytest_not_via_gate(command)
+            if _tg_gate:
+                block(f"{_tg_gate[0]} Command: {command[:120]}...", _tg_gate[1])
             # ── Gate R0.8: 明文 API key / 私钥字面量（普适，范围外也执行）──
             _sec = _plaintext_secret(command)
             if _sec:
@@ -5043,6 +5441,10 @@ def main():
         if py_gate:
             block(f"{BLUE_FAT_FISH_PYTEST_GATE_NAME}: {py_gate[0]} Command: {command[:120]}...",
                   py_gate[1])
+        # ── Gate R0.16b：pytest 必须走统一测试中台（2026-12-23）──
+        _tg_gate = _pytest_not_via_gate(command)
+        if _tg_gate:
+            block(f"{_tg_gate[0]} Command: {command[:120]}...", _tg_gate[1])
 
         # ── Gate R0.8: 明文 API key / 私钥字面量（命令串）──
         _sec = _plaintext_secret(command)
@@ -5198,6 +5600,28 @@ def main():
     #   整链不执行（非确定性「既非放行亦非 BLOCK」）。归一后 `not worktree` 确定性 BLOCK。
     # Normalize worktree to WSL format before any comparison
     worktree = _win_to_wsl(worktree or "")
+    # ── 2026-12-23 会话级槽解析（并发死锁根治，见 docs/plans/2026-12-23-session-isolation-*.md）──
+    #   病象：`state.worktree` 是**单值**指针。A 持 slot-0、B 持 slot-1 时，谁最后写谁生效；
+    #   被拦方照 gate 提示 `apply-worktree --pool-acquire` 也无效（acquire 只写租约、不写指针），
+    #   于是「申请自己的槽」→ 指针没变 → 再被同样理由拦回，形成死循环。
+    #   修法：池模式下先按**调用方 sid 的存活租约**定位本会话槽（一 sid 一槽，取 ts 最新）；
+    #   `state.worktree` 降级为兜底 —— 非池部署 / 无租约 / 解析异常 ⟹ 行为逐字不变。
+    _swt = _resolve_session_worktree(worktree, _caller_ids, (_env_sid, _pay_sid))
+    if _swt and _swt != worktree:
+        _log_hook(f"WT-RESOLVE-BY-SESSION: {worktree} -> {_swt}")
+        worktree = _swt
+        state = dict(state, worktree=worktree)
+    else:
+        # ②（2026-12-23）：解析不到**存活**租约，但本会话在池里有一个**过期**租约 ⟹ 归因明确：
+        #   不是「他人槽」，是「你的租约 TTL 到点」。仍 fail-closed（不放宽写面），但给出可执行续用路径。
+        _exp_wt = _own_expired_lease(worktree,
+                                     list(_caller_ids or []) + [_SESSION_ID, _env_sid, _pay_sid])
+        if _exp_wt:
+            _log_hook(f"BLOCK POOL_LEASE_EXPIRED: own={_exp_wt} ptr={worktree}")
+            block(f"POOL_LEASE_EXPIRED: 本会话在池中的槽 '{_exp_wt}' 租约已过期（TTL 到点），"
+                  f"且 state.worktree 指向 '{worktree}'（非本会话）⟹ 拒绝写入",
+                  "Fix: 续用你自己的槽（同 sid 过期租约会被就地续用）：bash gatekeeper-cli.sh "
+                  "apply-worktree --pool-acquire --sid <sid> --pool-branch <branch>")
     # XENV-FORM ②（2026-09-24 修，岛内 ECC-4976A13CFD81，承 runtime 假 close 更正链）：
     # `exists()` 是 **FS 操作** ⟹ 必须吃宿主原生形态（族规则①）。原式把归一产物 `/mnt/c/…`
     # 直接喂 `Path.exists()`，Windows 宿主下被读成 `C:\mnt\c\…` ⟹ **恒假** ⟹ 对真实存在的
@@ -5206,6 +5630,13 @@ def main():
     # 消费侧契约不变），仅 FS 探测这一句换 `_host_form`；posix 侧恒等 ⟹ 零行为变化。
     if not worktree or not Path(_host_form(worktree)).exists():
         block(f"Worktree '{worktree}' does not exist. Create feature worktree first: git worktree add <path> <branch>")
+
+    # ── 2026-12-22：池槽指针 TTL/归属兜底（三块隔离漏洞之一）──
+    #   Gate 2 此前只验 exists()：旧 state.worktree 指向 free/orphan 槽或租约过期槽仍被静默复用。
+    #   池槽必须持有**存活租约**且归属本会话；否则拒绝（要求重新 acquire / pool-sweep）。
+    _plg = _pool_lease_gate(worktree, list(_caller_ids or []) + [_SESSION_ID, _env_sid, _pay_sid])
+    if _plg:
+        block(_plg[0], _plg[1])
 
     # ── Gate 3: Path must be in the **active write surface** (edit/write tools only) ──
     # RC1（2026-09-27，ECC-089658238011）：写面 = `worktree`（强制面主值）∪ `worktrees_extra[]`

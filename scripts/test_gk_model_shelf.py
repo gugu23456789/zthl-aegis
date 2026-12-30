@@ -50,16 +50,30 @@ def test_refresh_atomic_and_manifest(tmp_path):
 
 
 def test_refresh_falls_back_to_mirror(tmp_path):
-    """官方端点不可达 ⟹ 自动回退 hf-mirror（本机 WSL 的真实网络形态）。"""
-    def op(url, timeout=0):
+    """2026-12-14 定案：**魔搭优先**；魔搭不可达 ⟹ 回退 hf-mirror（本机 WSL 真实网络形态）。
+
+    2026-12-23（真回归修复）：owner 已裁定魔搭为首选源（HF 官方 / hf-mirror 对本机 429 频发），
+    而本臂仍断言「首选即 hf-mirror」⟹ master 恒红。真断言拆两段：①魔搭可达时取魔搭；
+    ②魔搭不可达时回退 hf-mirror（回退语义不丢）。
+    """
+
+    def _no_modelscope(url, timeout=0):
         u = getattr(url, "full_url", url)
+        if "modelscope.cn" in u:
+            raise OSError("blocked")
         if "huggingface.co" in u and "hf-mirror" not in u:
             raise OSError("blocked")
         return _fake_opener(url, timeout)
 
-    meta = S.refresh(cache_dir=str(tmp_path), opener=op)
+    def _all_ok(url, timeout=0):
+        return _fake_opener(url, timeout)
+
+    meta = S.refresh(cache_dir=str(tmp_path / "fallback"), opener=_no_modelscope)
     assert meta["endpoint"].startswith("https://hf-mirror.com")
     assert os.path.isfile(meta["tokenizer_path"])
+
+    meta2 = S.refresh(cache_dir=str(tmp_path / "primary"), opener=_all_ok)
+    assert meta2["endpoint"].startswith("https://modelscope.cn")
 
 
 def test_tokenizer_checks_missing_is_fail(tmp_path):

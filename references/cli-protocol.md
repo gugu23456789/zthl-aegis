@@ -6,7 +6,7 @@
 > 文档是 CLI 的输出, 不是输入 — CLI 是 Agent ↔ 文件系统的确定性裁判。
 
 **Generated**: docgen deterministic output (2026-09-04)
-**Commands**: 52
+**Commands**: 53
 
 | # | Command | Purpose | Signature | Refs |
 |---|---------|---------|-----------|------|
@@ -34,34 +34,35 @@
 | 22 | `cmd_finding` | ── finding: ECC-FINDING 闭环协议（技能自维护防裸跑，2026-08-20, R-T8.2）── | `fcmd="${1:-status}"; shift || true` | - |
 | 23 | `cmd_guard_edit` | guard edit | `path="$1" target_line="${2:-0}"` | - |
 | 24 | `cmd_help` | help (命令调用公式唯一入口 — 2026-08-28) | `target="${1:-}"` | - |
-| 25 | `cmd_migrate` | migrate | `_bm="" _wpy="" _py=""` | - |
-| 26 | `cmd_moa_aggregate` | moa-aggregate (MoA 聚合器 — ECC references → 主 agent 聚合输入) | `state_file="${STATE_FILE:-}" recent=0 ro` | zthl-harness-adapter-plan governance/moa/（Hermes MoA 同构，Reference-Aggregator）。 |
-| 27 | `cmd_model_probe` | model-probe（W2A 模型版本探针：钉 stride/相位周期，alias 不可作版本判据） | `out rc` | W2A §6.1 / §6.3(3) F1b（ECC-75F6A2BB7F2B） |
-| 28 | `cmd_monitor` | PRM MONITOR: structural (--local) + semantic (--api → v4-fla | `mode="--local" stage="" api_key="${API_K` | --align = 委托 doc-align 插件（gk_doc_align.py 单一实现；F-REV-42 完成 2026-09-01 收敛）。0 API  |
-| 29 | `cmd_node_guard` | guard-edit (bridge upgrade: CRITICAL_MODULE / CRITICAL_CONFI | `node="" pid="" ctx_json="" check_only=fa` | - |
-| 30 | `cmd_paper_review` | paper-review (论文写作投稿前置模拟评审插件 — 2026-08-28，域 7 专项；投稿前自检，非同行审稿 | `venue="" track="" papers_dir="" mode="" ` | 多会议评审准则档案（按 venue 归档，档案随私仓保留）—— 轨道政策 |
-| 31 | `cmd_phase_probe` | phase-probe（相位扫描探针：密集 sweep × 每 stride 置换检验 + Bonferroni） | `out rc` | W2A P2 §6（一次密集 sweep）；ECC-42B4A6E15927 |
-| 32 | `cmd_plan_lint` | plan-lint（计划写入安全网 PW-SN 确定性机检） | `out rc` | references/plan-writing-safety-net.md（七轨对位表机检列） |
-| 33 | `cmd_plan_refinement` | plan refinement | `target="" task="" source_docs="" check_o` | - |
-| 34 | `cmd_pr_score` | pr-score (C9: PR-SCORE 双盲评分锚定, 2026-09-06) | `_sub="${1:-}"` | - |
-| 35 | `cmd_pre_check` | ─── pre-check (WASM pre-check: delegate to project's wasm-pr | `subcmd="$1"; shift` | - |
-| 36 | `cmd_project_register` | project-register（治理范围注册表自动化入库门禁 — 域 5） | `out rc` | 2026-08-28-security-hardening-assessment.md §5.2（自动化管控流程）。 |
-| 37 | `cmd_push` | push | `action="" repo="" remote="origin" branch` | - |
-| 38 | `cmd_reflect` | reflect (T41) | `stage="${1:-}"` | SkillOpt arXiv:2605.23904 §3.5 (rejected edits as negative feedback) |
-| 39 | `cmd_release_check` | ── release-check: GitHub release version scanner ── | `timeout=10` | MPR Standing Plan §场景1 — 外部参考项目冲击分析 |
-| 40 | `cmd_replay` | replay (D8: decision replay from advance log) | `_mode="legacy" _phase=""` | - |
-| 41 | `cmd_resolve` | resolve (human final resolution after appeal/escalate) | `gate="${1:-}" resolution="${2:-}" reason` | - |
-| 42 | `cmd_search` | ─── search (T43+: repo-routed search with precise context lo | `pattern="" repo="" file_pattern="" line_` | - |
-| 43 | `cmd_self_check` | self-check (system diagnostics) | `issues=0 checks="" _sc_tests=""` | - |
-| 44 | `cmd_set_key` | set-key (standardized API key management) | `provider="${1:-}" key="${2:-}" _kf="" _f` | - |
-| 45 | `cmd_stage_detail` | stage-detail | `stage="$1" ref_file=""` | - |
-| 46 | `cmd_state` | state | `_force=false _curr` | - |
-| 47 | `cmd_state_patch` | ─── state-patch — gate_data 统一证据写入（S7/S8 2026-09-05 实装）─── | `_stk="${2:-}" _stv="${3:-}"` | - |
-| 48 | `cmd_swe_rb` | swe-rb 探测式 wrapper（zthl-swe-rb 引擎）——2026-08-31 与 bashpy-migr | `_bm="" _py=""` | - |
-| 49 | `cmd_t_star` | ─── t-star: T* 冻结登记（子计划2 §1-C3 前提门的 producer；机器可读落点 = gate_d | `subcmd="$1"; shift 2>/dev/null || true` | - |
-| 50 | `cmd_trace` | ── R6 两路归因: IFR 因果链 + LOO logprobs ── | `target="${1:-advance}"` | - |
-| 51 | `cmd_workers` | ─── workers: s5.5 自适应并发度（核数/内存→worker；**单一源** = gk_hub_sched | `_out _rc` | - |
-| 52 | `pre_tool_check` | PROTECTED_REGION_END::evidence | `cmd_type="$1" path_or_msg="${2:-}" targe` | - |
+| 25 | `cmd_mail` | mail (会话间 mailbox) | `mcmd="${1:-}"; shift || true` | references/runtime-base.md §8（跨会话通知） |
+| 26 | `cmd_migrate` | migrate | `_bm="" _wpy="" _py=""` | - |
+| 27 | `cmd_moa_aggregate` | moa-aggregate (MoA 聚合器 — ECC references → 主 agent 聚合输入) | `state_file="${STATE_FILE:-}" recent=0 ro` | zthl-harness-adapter-plan governance/moa/（Hermes MoA 同构，Reference-Aggregator）。 |
+| 28 | `cmd_model_probe` | model-probe（W2A 模型版本探针：钉 stride/相位周期，alias 不可作版本判据） | `out rc` | W2A §6.1 / §6.3(3) F1b（ECC-75F6A2BB7F2B） |
+| 29 | `cmd_monitor` | PRM MONITOR: structural (--local) + semantic (--api → v4-fla | `mode="--local" stage="" api_key="${API_K` | --align = 委托 doc-align 插件（gk_doc_align.py 单一实现；F-REV-42 完成 2026-09-01 收敛）。0 API  |
+| 30 | `cmd_node_guard` | guard-edit (bridge upgrade: CRITICAL_MODULE / CRITICAL_CONFI | `node="" pid="" ctx_json="" check_only=fa` | - |
+| 31 | `cmd_paper_review` | paper-review (论文写作投稿前置模拟评审插件 — 2026-08-28，域 7 专项；投稿前自检，非同行审稿 | `venue="" track="" papers_dir="" mode="" ` | 多会议评审准则档案（按 venue 归档，档案随私仓保留）—— 轨道政策 |
+| 32 | `cmd_phase_probe` | phase-probe（相位扫描探针：密集 sweep × 每 stride 置换检验 + Bonferroni） | `out rc` | W2A P2 §6（一次密集 sweep）；ECC-42B4A6E15927 |
+| 33 | `cmd_plan_lint` | plan-lint（计划写入安全网 PW-SN 确定性机检） | `out rc` | references/plan-sdk.md（七轨对位表机检列） |
+| 34 | `cmd_plan_refinement` | plan refinement | `target="" task="" source_docs="" check_o` | - |
+| 35 | `cmd_pr_score` | pr-score (C9: PR-SCORE 双盲评分锚定, 2026-09-06) | `_sub="${1:-}"` | - |
+| 36 | `cmd_pre_check` | ─── pre-check (WASM pre-check: delegate to project's wasm-pr | `subcmd="$1"; shift` | - |
+| 37 | `cmd_project_register` | project-register（治理范围注册表自动化入库门禁 — 域 5） | `out rc` | 2026-08-28-security-hardening-assessment.md §5.2（自动化管控流程）。 |
+| 38 | `cmd_push` | push | `action="" repo="" remote="origin" branch` | - |
+| 39 | `cmd_reflect` | reflect (T41) | `stage="${1:-}"` | SkillOpt arXiv:2605.23904 §3.5 (rejected edits as negative feedback) |
+| 40 | `cmd_release_check` | ── release-check: GitHub release version scanner ── | `timeout=10` | MPR Standing Plan §场景1 — 外部参考项目冲击分析 |
+| 41 | `cmd_replay` | replay (D8: decision replay from advance log) | `_mode="legacy" _phase=""` | - |
+| 42 | `cmd_resolve` | resolve (human final resolution after appeal/escalate) | `gate="${1:-}" resolution="${2:-}" reason` | - |
+| 43 | `cmd_search` | ─── search (T43+: repo-routed search with precise context lo | `pattern="" repo="" file_pattern="" line_` | - |
+| 44 | `cmd_self_check` | self-check (system diagnostics) | `issues=0 checks="" _sc_tests=""` | - |
+| 45 | `cmd_set_key` | set-key (standardized API key management) | `provider="${1:-}" key="${2:-}" _kf="" _f` | - |
+| 46 | `cmd_stage_detail` | stage-detail | `stage="$1" ref_file=""` | - |
+| 47 | `cmd_state` | state | `_force=false _curr` | - |
+| 48 | `cmd_state_patch` | ─── state-patch — gate_data 统一证据写入（S7/S8 2026-09-05 实装）─── | `_stk="${2:-}" _stv="${3:-}"` | - |
+| 49 | `cmd_swe_rb` | swe-rb 探测式 wrapper（zthl-swe-rb 引擎）——2026-08-31 与 bashpy-migr | `_bm="" _py=""` | - |
+| 50 | `cmd_t_star` | ─── t-star: T* 冻结登记（子计划2 §1-C3 前提门的 producer；机器可读落点 = gate_d | `subcmd="$1"; shift 2>/dev/null || true` | - |
+| 51 | `cmd_trace` | ── R6 两路归因: IFR 因果链 + LOO logprobs ── | `target="${1:-advance}"` | - |
+| 52 | `cmd_workers` | ─── workers: s5.5 自适应并发度（核数/内存→worker；**单一源** = gk_hub_sched | `_out _rc` | - |
+| 53 | `pre_tool_check` | PROTECTED_REGION_END::evidence | `cmd_type="$1" path_or_msg="${2:-}" targe` | - |
 
 ## Detail
 
@@ -166,6 +167,12 @@
 **Usage**: `gatekeeper-cli.sh help <args>`
 **Purpose**: help (命令调用公式唯一入口 — 2026-08-28)
 
+### cmd_mail
+**Usage**: `gatekeeper-cli.sh mail <args>`
+**Purpose**: mail (会话间 mailbox)
+**Refs**:
+- references/runtime-base.md §8（跨会话通知）
+
 ### cmd_migrate
 **Usage**: `gatekeeper-cli.sh migrate <args>`
 **Purpose**: migrate
@@ -209,7 +216,7 @@
 **Usage**: `gatekeeper-cli.sh plan-lint <args>`
 **Purpose**: plan-lint（计划写入安全网 PW-SN 确定性机检）
 **Refs**:
-- references/plan-writing-safety-net.md（七轨对位表机检列）
+- references/plan-sdk.md（七轨对位表机检列）
 
 ### cmd_plan_refinement
 **Usage**: `gatekeeper-cli.sh plan-refinement <args>`

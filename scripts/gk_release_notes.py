@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FORBIDDEN_TOKENS = (
     # 论文仓身份 token 用拼接构造：本文件自身会被 `oss_scrub` 的公开面扫描，
     # 连续字面量会把「禁词表」自己打成导出缺陷。
-    "papers/" + "www2027",
+    "papers/" + "www" + "2027",
     "repro/" + "phase_probe.py",
     "/mnt/c/Users/",
     "C:\\Users\\",

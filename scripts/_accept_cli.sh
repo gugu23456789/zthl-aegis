@@ -135,11 +135,16 @@ _WD_PREFIX=()
 if [ "${ACCEPT_WATCHDOG:-1}" != "0" ] && [ -f "$SKILL_DIR/scripts/gk_watchdog.py" ]; then
   if command -v python3 >/dev/null 2>&1; then
     _WD_LOG="${TMPDIR:-/tmp}/gk-accept-watchdog.$$.log"
+    # 心跳（2026-12-03）：`-q` 下长用例运行期零输出 ⟹ 只看日志 mtime 会误杀；
+    #   conftest 每 worker 起 daemon 线程覆写 `$_WD_HB[.gwN]`，看门狗按 `base*` 取最新。
+    _WD_HB="${TMPDIR:-/tmp}/gk-accept-heartbeat.$$"
+    export GK_TEST_HEARTBEAT="$_WD_HB"
     _WD_EXTRA=()
     [ -n "${ACCEPT_WATCHDOG_WALL_S:-}" ] && _WD_EXTRA+=(--wall "$ACCEPT_WATCHDOG_WALL_S")
     [ -n "${ACCEPT_WATCHDOG_IDLE_S:-}" ] && _WD_EXTRA+=(--idle "$ACCEPT_WATCHDOG_IDLE_S")
+    [ -n "${ACCEPT_WATCHDOG_STALL_S:-}" ] && _WD_EXTRA+=(--stall-per-test "$ACCEPT_WATCHDOG_STALL_S")
     _WD_PREFIX=(python3 "$SKILL_DIR/scripts/gk_watchdog.py" "${_WD_EXTRA[@]}"
-      --min-free-mb "${ACCEPT_MIN_FREE_MB:-800}" --log "$_WD_LOG" --)
+      --min-free-mb "${ACCEPT_MIN_FREE_MB:-800}" --log "$_WD_LOG" --heartbeat "$_WD_HB" --)
   fi
 fi
 # I/O 卫生（2026-09-24；**诚实标注：未单独 A/B**）：pytest 进程自身的 `.pyc` 落 CIFS（本仓在

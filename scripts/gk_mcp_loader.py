@@ -51,8 +51,8 @@ SCOPE_WHITELIST = frozenset(("official", "verified", "local"))
 CAP_WHITELIST = frozenset(("read", "write", "exec", "network"))
 _UNPINNED = frozenset(("", "latest", "*", "any", "unversioned"))
 
-# 只读工具：**显式名单**（未列入 ⟹ 默认拒；不按前缀猜）。
-READ_TOOLS = frozenset((
+# 只读工具（第三方 MCP server）：**静态显式名单**（未列入 ⟹ 默认拒；不按前缀猜）。
+STATIC_READ_TOOLS = frozenset((
     "read_file", "read_text_file", "read_multiple_files", "read_media_file",
     "get_file_contents", "list_directory", "list_directory_with_sizes",
     "directory_tree", "search_files", "get_file_info", "list_allowed_directories",
@@ -62,6 +62,35 @@ READ_TOOLS = frozenset((
     "get_pull_request_files", "get_pull_request_reviews", "get_pull_request_status",
     "get_commit", "get_repository", "puppeteer_screenshot", "puppeteer_dom_tree",
 ))
+
+
+def sdk_read_tools() -> frozenset:
+    """`gk-sdk/1` 透传桥的 `gk_*` 只读工具 → **自 `schema/gk-sdk-1.json` verbs 自动派生**。
+
+    2026-12-27（S7 收口）：此前 19 个 `gk_*` 名字手写在 `READ_TOOLS` 里，schema 增删动词
+    时会静默漂移（新动词被默认拒 / 删掉的动词仍放行）。现改派生（单源 = schema）：
+      · 命名与 `gk_sdk_mcp_bridge.tool_name` 同形：`gk_` + verb 点换下划线；
+      · 只收非 execute 级动词（execute 级不得自动归 read；当前 schema 无 execute 动词）；
+      · schema 不可读 / 形态非法 ⟹ **空集**（fail-closed：gk_* 全部未登记 ⟹ 默认拒）。
+    """
+    try:
+        import gk_sdk_schema as _S
+        verbs = _S.load_schema().get("verbs")
+    except Exception:  # noqa: BLE001 — 任何读取失败都按 fail-closed 处理
+        return frozenset()
+    if not isinstance(verbs, dict):
+        return frozenset()
+    out = set()
+    for verb, spec in verbs.items():
+        if not isinstance(spec, dict):
+            return frozenset()          # 形态非法 ⟹ 整表 fail-closed
+        if str(spec.get("tier") or "") == "execute":
+            continue
+        out.add("gk_" + str(verb).replace(".", "_"))
+    return frozenset(out)
+
+
+READ_TOOLS = STATIC_READ_TOOLS | sdk_read_tools()
 
 _EXIT_OK = 0
 _EXIT_VERIFY = 2

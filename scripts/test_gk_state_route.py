@@ -621,3 +621,46 @@ class TestExplicitStateLazyScan:
         calls = self._spy(monkeypatch)
         gsr.resolve_state(str(sd), state_file_explicit=True)  # 参数说"显式" ⟹ 跳过
         assert calls["n"] == 0, "参数未覆盖 env：显式态仍发生了候选扫描"
+
+
+# ── P2 跨平台收敛（2026-11-18）：DEV_WORKTREE_ROOTS 去硬编码 + 单源 ─────────────
+def test_dev_worktree_roots_env_override(monkeypatch):
+    """红先臂：`GK_DEV_WORKTREE_ROOTS` 必须可覆盖（换用户/换机器的唯一出口）。
+
+    分隔符 = `os.pathsep`（POSIX `:` / Windows `;`）—— 与实现同一宿主约定。
+    """
+    import importlib
+    import gk_host_paths as H
+    monkeypatch.setenv("GK_DEV_WORKTREE_ROOTS", os.pathsep.join(["/tmp/wt-a", "/tmp/wt-b"]))
+    try:
+        importlib.reload(H)
+        importlib.reload(gsr)
+        assert gsr.DEV_WORKTREE_ROOTS == ("/tmp/wt-a/", "/tmp/wt-b/"), gsr.DEV_WORKTREE_ROOTS
+    finally:
+        monkeypatch.delenv("GK_DEV_WORKTREE_ROOTS", raising=False)
+        importlib.reload(H)
+        importlib.reload(gsr)
+
+
+def test_dev_worktree_roots_derive_from_user_home(monkeypatch):
+    """红先臂：根由 `user_home()` 派生（用户目录含 Alice ⟹ 不再出现 HP）。"""
+    import importlib
+    import gk_host_paths as H
+    monkeypatch.setenv("GK_USER_HOME", "<home>")
+    try:
+        importlib.reload(H)
+        importlib.reload(gsr)
+        roots = gsr.DEV_WORKTREE_ROOTS
+        assert any("Users/Alice/.trae/worktrees" in r for r in roots), roots
+        assert not any("Users/HP/" in r for r in roots), roots
+    finally:
+        monkeypatch.delenv("GK_USER_HOME", raising=False)
+        importlib.reload(H)
+        importlib.reload(gsr)
+
+
+def test_route_center_reuses_single_source_roots():
+    """机检：`gk_route_center` 不得再抄一份硬编码根（禁第二白名单）。"""
+    src = (Path(__file__).parent / "gk_route_center.py").read_text(encoding="utf-8")
+    assert '"<home>/.trae/worktrees/"' not in src, "route_center 仍硬编码 worktree 根"
+    assert '"/root/.config/superpowers/worktrees/"' not in src, "route_center 仍抄第二份根常量"

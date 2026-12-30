@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 968 个文件。**
+**共 1066 个文件。**
 
 ## 索引生成物
 
@@ -76,6 +76,7 @@
 - [RELEASE-NOTES/RELEASE-NOTES-v0.9.8.9.md](RELEASE-NOTES/RELEASE-NOTES-v0.9.8.9.md) — ZTHL Aegis v0.9.8.9 — 发布说明
 - [RELEASE-NOTES/RELEASE-NOTES-v0.9.8.md](RELEASE-NOTES/RELEASE-NOTES-v0.9.8.md) — v0.9.8 — 人评结构锚 + p_meta 冻结 + MoA 链路修正 + 相关性基准
 - [RELEASE-NOTES/RELEASE-NOTES-v0.9.9.md](RELEASE-NOTES/RELEASE-NOTES-v0.9.9.md) — ZTHL Aegis v0.9.9 — 发布说明
+- [RELEASE-NOTES/RELEASE-NOTES-v1.0.0.md](RELEASE-NOTES/RELEASE-NOTES-v1.0.0.md) — ZTHL Aegis v1.0.0 — 发布说明
 
 ## THIRD_PARTY_LICENSES/
 
@@ -85,6 +86,17 @@
 ## assets/
 
 - [assets/echarts.min.js](assets/echarts.min.js) — JavaScript
+
+## examples/
+
+- [examples/fixtures/quickstart_plan.md](examples/fixtures/quickstart_plan.md) — quickstart 夹具计划
+- [examples/fixtures/quickstart_state.json](examples/fixtures/quickstart_state.json) — JSON 数据
+- [examples/sdk_quickstart.py](examples/sdk_quickstart.py) — gk-sdk/1 最小参考客户端（quickstart，stdlib-only）
+
+## gk_sdk/
+
+- [gk_sdk/__init__.py](gk_sdk/__init__.py) — gk_sdk — `gk-sdk/1` 最小客户端（read/evaluate 四动词；S2，2026-12-22）。
+- [gk_sdk/client.py](gk_sdk/client.py) — gk-sdk/1 最小 Client（in-process）
 
 ## monitor-schemas/
 
@@ -146,6 +158,9 @@
 - [references/agent-families/F-hook-lock-observability.json](references/agent-families/F-hook-lock-observability.json) — JSON 数据
 - [references/agent-families/F-oss-doc-anchor-drift.json](references/agent-families/F-oss-doc-anchor-drift.json) — JSON 数据
 - [references/agent-families/F-oss-test-portability.json](references/agent-families/F-oss-test-portability.json) — JSON 数据
+- [references/agent-families/F-plan-gate-L.json](references/agent-families/F-plan-gate-L.json) — JSON 数据
+- [references/agent-families/F-plan-gate-M.json](references/agent-families/F-plan-gate-M.json) — JSON 数据
+- [references/agent-families/F-plan-gate-P.json](references/agent-families/F-plan-gate-P.json) — JSON 数据
 - [references/agent-families/F-readroot-hostform.json](references/agent-families/F-readroot-hostform.json) — JSON 数据
 - [references/agent-families/F-safetynet-self-guiding.json](references/agent-families/F-safetynet-self-guiding.json) — JSON 数据
 - [references/agent-families/F-tri-consistency-gate.json](references/agent-families/F-tri-consistency-gate.json) — JSON 数据
@@ -158,57 +173,70 @@
 - [references/agent-families/XENV-FORM.json](references/agent-families/XENV-FORM.json) — JSON 数据
 - [references/architecture-overview.md](references/architecture-overview.md) — 架构自述：数据流 / 门禁分层 / 真实形态
 - [references/archive.json](references/archive.json) — JSON 数据
-- [references/audit-lifecycle.md](references/audit-lifecycle.md) — 审计生命周期（Audit Lifecycle）—— 机制正本
 - [references/bench-baseline.json](references/bench-baseline.json) — JSON 数据
+- [references/bench-coverage.md](references/bench-coverage.md) — 机制 × bench 覆盖矩阵（机器生成，勿手改）
 - [references/ci-checklist.json](references/ci-checklist.json) — JSON 数据
 - [references/ci-external-paths.json](references/ci-external-paths.json) — JSON 数据
 - [references/ci-pipeline-template.md](references/ci-pipeline-template.md) — CI 模板与发版门禁（含发版前三步）
 - [references/cli-protocol.md](references/cli-protocol.md) — CLI Protocol — Gatekeeper Command Reference & PRM Monitor
+- [references/comment-integrity-baseline.json](references/comment-integrity-baseline.json) — JSON 数据
 - [references/comment-template.md](references/comment-template.md) — 注释模板与写作规格（COMMENT-TEMPLATE）
 - [references/comment-templates.json](references/comment-templates.json) — JSON 数据
-- [references/convergence-evaluator.md](references/convergence-evaluator.md) — 收敛评估器（Convergence Evaluator）—— 机制正本
-- [references/credit-economy.md](references/credit-economy.md) — 额度银行 / 经济回路正本
+- [references/delivery-pipeline.md](references/delivery-pipeline.md) — 交付流水线（合并 · 测试 · 发布 · 节奏）
 - [references/doc-align-contracts.json](references/doc-align-contracts.json) — JSON 数据
 - [references/ecc-write-spec.md](references/ecc-write-spec.md) — ECC 写入规范（正本）
+- [references/economy.md](references/economy.md) — 额度银行 / 经济回路正本
 - [references/extension-registry.md](references/extension-registry.md) — Extension Registry — 扩展注册表
+- [references/frontier-risk-framework.md](references/frontier-risk-framework.md) — 前沿风险评测框架（Frontier Risk Evaluation Framework）
+- [references/gk-sdk-usage.md](references/gk-sdk-usage.md) — gk-sdk/1 使用说明（契约 · 调用 · 审计 · MCP · 宿主接入）
 - [references/governance-contract.json](references/governance-contract.json) — JSON 数据
 - [references/list-registry.json](references/list-registry.json) — JSON 数据
+- [references/maintenance-selfcheck.md](references/maintenance-selfcheck.md) — 维护与自检（自检 · 文档一致性 · 视图 · 基准）
+- [references/measure.md](references/measure.md) — 实测事实聚合器（2026-12-24，证据轴素材链）。
+- [references/measurements.json](references/measurements.json) — JSON 数据
 - [references/mechanism-registry.json](references/mechanism-registry.json) — JSON 数据
-- [references/merge-gate.md](references/merge-gate.md) — 合并前置闸（Merge Gate）—— 机制正本
 - [references/meta-routing-protocol.md](references/meta-routing-protocol.md) — META 路由协议 — 工作发现 + 仓库路由 + 阶段推进
 - [references/moa-kappa-ledger.json](references/moa-kappa-ledger.json) — JSON 数据
+- [references/oneclick-chains.json](references/oneclick-chains.json) — JSON 数据
+- [references/oss-export-manifest.json](references/oss-export-manifest.json) — JSON 数据
 - [references/oss-export-whitelist.json](references/oss-export-whitelist.json) — JSON 数据
-- [references/oss-hooks.md](references/oss-hooks.md) — 开源面 hook 口径与 MCP 安全网现状
 - [references/oss-moa-phase-provenance.md](references/oss-moa-phase-provenance.md) — MoA 相位/污染 provenance（公开口径）
-- [references/plan-writing-safety-net.md](references/plan-writing-safety-net.md) — 计划写入安全网（Plan-Writing Safety Net，简称 **PW-SN**）
+- [references/paper-review-standards.json](references/paper-review-standards.json) — JSON 数据
+- [references/plan-refinement.md](references/plan-refinement.md) — 计划质询（Plan Refinement）—— 机制正本
+- [references/plan-sdk.md](references/plan-sdk.md) — 计划与 SDK 契约（计划安全网 · 质询 · SDK · 评审）
 - [references/plugin-loading-test-framework.md](references/plugin-loading-test-framework.md) — 插件加载安全网协议 + 插件导入测试安全网框架
+- [references/project-review-datasets/seed-2026-gradient.json](references/project-review-datasets/seed-2026-gradient.json) — JSON 数据
+- [references/project-review-profiles/seed-2026.json](references/project-review-profiles/seed-2026.json) — JSON 数据
+- [references/public-tag-baseline.json](references/public-tag-baseline.json) — JSON 数据
 - [references/red-arm-templates.json](references/red-arm-templates.json) — JSON 数据
 - [references/red-external-map.json](references/red-external-map.json) — JSON 数据
-- [references/red-guard.md](references/red-guard.md) — 红队本地确定性护栏（Red Guard）
 - [references/red-intel-sources.json](references/red-intel-sources.json) — JSON 数据
 - [references/red-scope.example.json](references/red-scope.example.json) — JSON 数据
 - [references/red-vectors.json](references/red-vectors.json) — JSON 数据
-- [references/release-pipeline.md](references/release-pipeline.md) — 发布管线（Release Pipeline）—— 机制正本
 - [references/repo-index-annotations.json](references/repo-index-annotations.json) — JSON 数据
 - [references/research-408.md](references/research-408.md) — Research 408 — 计算机 408 四轴优化分析
 - [references/resident-features.json](references/resident-features.json) — JSON 数据
-- [references/sdk-loop-layering.md](references/sdk-loop-layering.md) — Agent Loop 分层条款（两层 loop · 暗依赖红线 · DSH 对齐）
+- [references/review-defense.md](references/review-defense.md) — 审查与防线（审计 · 红队 · MoA · 注入 · 收敛）
+- [references/runtime-base.md](references/runtime-base.md) — 状态存储形态、卫星片与容量纪律
+- [references/sdk-gap-waivers.json](references/sdk-gap-waivers.json) — JSON 数据
 - [references/security-incident-response.md](references/security-incident-response.md) — 密钥泄露应急处置流程（BP.08.05 对照）
+- [references/selfdoc-layout.json](references/selfdoc-layout.json) — 自述目录结构/项目事实块的单一事实源（gk_docgen_facts 渲染 zh/en + 公开顶层覆盖校验）
 - [references/sequence-node-safety-net-template.md](references/sequence-node-safety-net-template.md) — 序列节点安全网模板（Sequence-Node Safety Net Template）
 - [references/stages.md](references/stages.md) — Stage Guide (0–5)
 - [references/standard-maintenance-module.md](references/standard-maintenance-module.md) — 标准维护模块（自愈层）
-- [references/state-storage.md](references/state-storage.md) — 状态存储形态、卫星片与容量纪律
 - [references/superagent-comparison.md](references/superagent-comparison.md) — 与 dsh Super-agent 的一手材料对照
 - [references/template-registries.json](references/template-registries.json) — JSON 数据
 - [references/violation-charter.md](references/violation-charter.md) — 违约定义与处置条例（v1，2026-11-11 定稿）
 - [references/wasm-checklist.json](references/wasm-checklist.json) — JSON 数据
 - [references/wasm-engineering-template.md](references/wasm-engineering-template.md) — WASM 工程标准模板（通用）
-- [references/worktree-pool.md](references/worktree-pool.md) — 工作目录池与路由（Worktree Pool & Routing）—— 机制正本
-- [references/xspi-defense.md](references/xspi-defense.md) — XSPI 污染攻防机制正本（跨站/间接提示注入）
+- [references/xplat-audit.md](references/xplat-audit.md) — 跨平台一致性审计（2026-12-27，裸解释器 / cwd / 路径字面量 / 双源）【机制正本】
 
 ## schema/
 
-- [schema/gk-sdk-1.json](schema/gk-sdk-1.json) — JSON 数据
+- [schema/gk-opcap-corpus-1.json](schema/gk-opcap-corpus-1.json) — JSON 数据
+- [schema/gk-sdk-1.json](schema/gk-sdk-1.json) — gk-sdk/1 契约单源（动词/请求/响应/错误码）
+- [schema/gk-sdk-capabilities.json](schema/gk-sdk-capabilities.json) — JSON 数据
+- [schema/gk-sdk-samples.json](schema/gk-sdk-samples.json) — JSON 数据
 
 ## scripts/
 
@@ -294,6 +322,7 @@
 - [scripts/gk_bashpy_loader.py](scripts/gk_bashpy_loader.py) — bashpy-migrate 插件加载器（release→dev→missing）
 - [scripts/gk_bashpy_upgrade.py](scripts/gk_bashpy_upgrade.py) — Python 模块
 - [scripts/gk_batch_state_resolve.py](scripts/gk_batch_state_resolve.py) — Python 模块
+- [scripts/gk_bench_chain.py](scripts/gk_bench_chain.py) — Python 模块
 - [scripts/gk_bench_common.py](scripts/gk_bench_common.py) — Python 模块
 - [scripts/gk_bench_compare.py](scripts/gk_bench_compare.py) — Python 模块
 - [scripts/gk_bench_gate.py](scripts/gk_bench_gate.py) — Python 模块
@@ -304,6 +333,7 @@
 - [scripts/gk_bench_state.py](scripts/gk_bench_state.py) — Python 模块
 - [scripts/gk_bill_observe.py](scripts/gk_bill_observe.py) — Python 模块
 - [scripts/gk_bomb_inventory.py](scripts/gk_bomb_inventory.py) — Python 模块
+- [scripts/gk_branch_guard.py](scripts/gk_branch_guard.py) — Python 模块
 - [scripts/gk_budget_ledger.py](scripts/gk_budget_ledger.py) — Python 模块
 - [scripts/gk_budget_snap.py](scripts/gk_budget_snap.py) — Python 模块
 - [scripts/gk_cache_observe.py](scripts/gk_cache_observe.py) — Python 模块
@@ -315,6 +345,7 @@
 - [scripts/gk_commit_size_guard.py](scripts/gk_commit_size_guard.py) — Python 模块
 - [scripts/gk_commit_verify.py](scripts/gk_commit_verify.py) — Python 模块
 - [scripts/gk_context_build.py](scripts/gk_context_build.py) — Python 模块
+- [scripts/gk_contracts.py](scripts/gk_contracts.py) — Python 模块
 - [scripts/gk_convergence_estimator.py](scripts/gk_convergence_estimator.py) — Python 模块
 - [scripts/gk_convergence_evaluator.py](scripts/gk_convergence_evaluator.py) — Python 模块
 - [scripts/gk_covert_warden.py](scripts/gk_covert_warden.py) — Python 模块
@@ -330,7 +361,7 @@
 - [scripts/gk_discover_carry.py](scripts/gk_discover_carry.py) — Python 模块
 - [scripts/gk_dispatch_ticket.py](scripts/gk_dispatch_ticket.py) — Python 模块
 - [scripts/gk_dispatch_watch.py](scripts/gk_dispatch_watch.py) — Python 模块
-- [scripts/gk_doc_align.py](scripts/gk_doc_align.py) — 文档对齐门（35 项机检）
+- [scripts/gk_doc_align.py](scripts/gk_doc_align.py) — 文档对齐门（结构 / 跨引 / 生成块 / 声明↔代码机检）
 - [scripts/gk_doc_align_cron.sh](scripts/gk_doc_align_cron.sh) — Shell 脚本
 - [scripts/gk_doc_claims.py](scripts/gk_doc_claims.py) — Python 模块
 - [scripts/gk_doc_features.py](scripts/gk_doc_features.py) — Python 模块
@@ -340,6 +371,7 @@
 - [scripts/gk_ecc_sink.py](scripts/gk_ecc_sink.py) — Python 模块
 - [scripts/gk_econ_baseline.py](scripts/gk_econ_baseline.py) — Python 模块
 - [scripts/gk_econ_params.py](scripts/gk_econ_params.py) — Python 模块
+- [scripts/gk_ed25519_guard.py](scripts/gk_ed25519_guard.py) — Python 模块
 - [scripts/gk_edit_gate.py](scripts/gk_edit_gate.py) — Python 模块
 - [scripts/gk_edit_verify.py](scripts/gk_edit_verify.py) — Python 模块
 - [scripts/gk_ember_replay.py](scripts/gk_ember_replay.py) — Python 模块
@@ -370,9 +402,11 @@
 - [scripts/gk_hub_scheduler.py](scripts/gk_hub_scheduler.py) — Python 模块
 - [scripts/gk_io.py](scripts/gk_io.py) — Python 模块
 - [scripts/gk_json.py](scripts/gk_json.py) — Python 模块
+- [scripts/gk_json_pick.py](scripts/gk_json_pick.py) — 从 stdin 读 JSON，取指定 key 的紧凑 JSON 输出。
 - [scripts/gk_json_utils.py](scripts/gk_json_utils.py) — Python 模块
 - [scripts/gk_key_meta.py](scripts/gk_key_meta.py) — Python 模块
 - [scripts/gk_key_rotate_check.sh](scripts/gk_key_rotate_check.sh) — Shell 脚本
+- [scripts/gk_keys_link.py](scripts/gk_keys_link.py) — Python 模块
 - [scripts/gk_kvm_launcher.py](scripts/gk_kvm_launcher.py) — Python 模块
 - [scripts/gk_l0_prefetch.py](scripts/gk_l0_prefetch.py) — Python 模块
 - [scripts/gk_l3_prefetch.py](scripts/gk_l3_prefetch.py) — Python 模块
@@ -380,6 +414,8 @@
 - [scripts/gk_main_repo.py](scripts/gk_main_repo.py) — Python 模块
 - [scripts/gk_main_repo.sh](scripts/gk_main_repo.sh) — Shell 脚本
 - [scripts/gk_mcp_loader.py](scripts/gk_mcp_loader.py) — MCP 加载安全网（声明 / 接线 / 决策 + 跨 SDK 版本）
+- [scripts/gk_measure_collect.py](scripts/gk_measure_collect.py) — Python 模块
+- [scripts/gk_mechanism_autogen.py](scripts/gk_mechanism_autogen.py) — Python 模块
 - [scripts/gk_mechanism_docs.py](scripts/gk_mechanism_docs.py) — Python 模块
 - [scripts/gk_mediation.py](scripts/gk_mediation.py) — Python 模块
 - [scripts/gk_merge_cli.py](scripts/gk_merge_cli.py) — Python 模块
@@ -405,16 +441,24 @@
 - [scripts/gk_opcap_baseline.py](scripts/gk_opcap_baseline.py) — Python 模块
 - [scripts/gk_opcap_export.py](scripts/gk_opcap_export.py) — Python 模块
 - [scripts/gk_package_integrity.py](scripts/gk_package_integrity.py) — Python 模块
+- [scripts/gk_paper_review_variance.py](scripts/gk_paper_review_variance.py) — Python 模块
+- [scripts/gk_paper_style.py](scripts/gk_paper_style.py) — Python 模块
 - [scripts/gk_path.py](scripts/gk_path.py) — Python 模块
 - [scripts/gk_phase_stats.py](scripts/gk_phase_stats.py) — Python 模块
 - [scripts/gk_plan_lint.py](scripts/gk_plan_lint.py) — Python 模块
+- [scripts/gk_plan_refinement_doc.py](scripts/gk_plan_refinement_doc.py) — Python 模块
 - [scripts/gk_plugin_manifest.py](scripts/gk_plugin_manifest.py) — 插件加载安全网（未登记不可加载）
+- [scripts/gk_postmerge_check.py](scripts/gk_postmerge_check.py) — Python 模块
 - [scripts/gk_pr_review_check.py](scripts/gk_pr_review_check.py) — Python 模块
 - [scripts/gk_pr_score.py](scripts/gk_pr_score.py) — Python 模块
 - [scripts/gk_preflight_warn.py](scripts/gk_preflight_warn.py) — Python 模块
 - [scripts/gk_project_register.py](scripts/gk_project_register.py) — Python 模块
+- [scripts/gk_project_review.py](scripts/gk_project_review.py) — Python 模块
+- [scripts/gk_project_review_calibrate.py](scripts/gk_project_review_calibrate.py) — Python 模块
 - [scripts/gk_prose_findings.py](scripts/gk_prose_findings.py) — Python 模块
+- [scripts/gk_protocol_model.py](scripts/gk_protocol_model.py) — Python 模块
 - [scripts/gk_public_bridge.py](scripts/gk_public_bridge.py) — gk_public_bridge.py — 私仓 → 公开仓的**单向**发布桥（2026-11-08，owner 裁定）。
+- [scripts/gk_quota_bank.py](scripts/gk_quota_bank.py) — Python 模块
 - [scripts/gk_receive_check.py](scripts/gk_receive_check.py) — Python 模块
 - [scripts/gk_red_arm_gen.py](scripts/gk_red_arm_gen.py) — Python 模块
 - [scripts/gk_red_guard.py](scripts/gk_red_guard.py) — Python 模块
@@ -425,6 +469,7 @@
 - [scripts/gk_red_team.sh](scripts/gk_red_team.sh) — Shell 脚本
 - [scripts/gk_red_vectors.py](scripts/gk_red_vectors.py) — Python 模块
 - [scripts/gk_reflect.py](scripts/gk_reflect.py) — Python 模块
+- [scripts/gk_release_cadence.py](scripts/gk_release_cadence.py) — Python 模块
 - [scripts/gk_release_notes.py](scripts/gk_release_notes.py) — gk_release_notes.py — 发布说明**自动生成 + 两轮机检**（2026-11-08，owner 裁定）。
 - [scripts/gk_release_preflight.py](scripts/gk_release_preflight.py) — 发版预检（参数 / 产物 / 资产 / 路径 / 索引 契约）
 - [scripts/gk_repo_index.py](scripts/gk_repo_index.py) — Python 模块
@@ -438,10 +483,15 @@
 - [scripts/gk_sarif.py](scripts/gk_sarif.py) — Python 模块
 - [scripts/gk_satellite.py](scripts/gk_satellite.py) — 状态 WAL：append 片 + per-arm 索引叶
 - [scripts/gk_sbom.py](scripts/gk_sbom.py) — Python 模块
+- [scripts/gk_sdk_gap.py](scripts/gk_sdk_gap.py) — Python 模块
 - [scripts/gk_sdk_gate_align.py](scripts/gk_sdk_gate_align.py) — Python 模块
+- [scripts/gk_sdk_log.py](scripts/gk_sdk_log.py) — SDK 调用审计 sidecar（sdk-log）
+- [scripts/gk_sdk_mcp_bridge.py](scripts/gk_sdk_mcp_bridge.py) — gk-sdk/1 → MCP stdio 透传桥（含 trace 探针）
+- [scripts/gk_sdk_schema.py](scripts/gk_sdk_schema.py) — Python 模块
 - [scripts/gk_seal.py](scripts/gk_seal.py) — Python 模块
-- [scripts/gk_self_check.py](scripts/gk_self_check.py) — 环境自检（37 项，quick/full 两档）
+- [scripts/gk_self_check.py](scripts/gk_self_check.py) — 环境自检（state/校验和 · HMAC · provider · 图基线 · cron，quick/full 两档）
 - [scripts/gk_session_identity.py](scripts/gk_session_identity.py) — Python 模块
+- [scripts/gk_session_mail.py](scripts/gk_session_mail.py) — Python 模块
 - [scripts/gk_source_scan.py](scripts/gk_source_scan.py) — Python 模块
 - [scripts/gk_state.py](scripts/gk_state.py) — Python 模块
 - [scripts/gk_state_forms.py](scripts/gk_state_forms.py) — Python 模块
@@ -456,6 +506,7 @@
 - [scripts/gk_swe_rb_loader.py](scripts/gk_swe_rb_loader.py) — Python 模块
 - [scripts/gk_task_gate.py](scripts/gk_task_gate.py) — Python 模块
 - [scripts/gk_template_audit.py](scripts/gk_template_audit.py) — Python 模块
+- [scripts/gk_test_gate.py](scripts/gk_test_gate.py) — Python 模块
 - [scripts/gk_threat.py](scripts/gk_threat.py) — Python 模块
 - [scripts/gk_threat_patterns.py](scripts/gk_threat_patterns.py) — Python 模块
 - [scripts/gk_trash_cron.sh](scripts/gk_trash_cron.sh) — Shell 脚本
@@ -472,7 +523,9 @@
 - [scripts/gk_worktree_owner.py](scripts/gk_worktree_owner.py) — Python 模块
 - [scripts/gk_worktree_pool.py](scripts/gk_worktree_pool.py) — Python 模块
 - [scripts/gk_worktree_reclaim.py](scripts/gk_worktree_reclaim.py) — worktree 回收链：**归档前置 + 回收**（finding `ECC-35AC08DA96F0`）。
+- [scripts/gk_worktree_safety.py](scripts/gk_worktree_safety.py) — Python 模块
 - [scripts/gk_write_claims.py](scripts/gk_write_claims.py) — Python 模块
+- [scripts/gk_xplat_audit.py](scripts/gk_xplat_audit.py) — Python 模块
 - [scripts/gk_zenodo_sync.py](scripts/gk_zenodo_sync.py) — Python 模块
 - [scripts/opcap_evidence.py](scripts/opcap_evidence.py) — Python 模块
 - [scripts/oss_export_surface.py](scripts/oss_export_surface.py) — Python 模块
@@ -557,6 +610,7 @@
 - [scripts/test_gk_agent_edit_create.py](scripts/test_gk_agent_edit_create.py) — Python 模块
 - [scripts/test_gk_agent_edit_gates.py](scripts/test_gk_agent_edit_gates.py) — Python 模块
 - [scripts/test_gk_agent_family.py](scripts/test_gk_agent_family.py) — F7 基座：族定义加载 / 族判定 / 窄任务编译（red-first）。
+- [scripts/test_gk_agent_family_plm.py](scripts/test_gk_agent_family_plm.py) — Python 模块
 - [scripts/test_gk_agent_identity.py](scripts/test_gk_agent_identity.py) — Python 模块
 - [scripts/test_gk_anchor_rebase.py](scripts/test_gk_anchor_rebase.py) — Python 模块
 - [scripts/test_gk_api_key.py](scripts/test_gk_api_key.py) — Python 模块
@@ -568,6 +622,7 @@
 - [scripts/test_gk_apply_worktree_close_out.py](scripts/test_gk_apply_worktree_close_out.py) — test_gk_apply_worktree_close_out.py -- T7 红先臂：处置链闭环出口 `apply-worktree --close-ou
 - [scripts/test_gk_apply_worktree_errors.py](scripts/test_gk_apply_worktree_errors.py) — ⑥ 跨族共因（`ECC-786B05E46C61`）：`apply-worktree --code-fix` 的诊断面不得被吞。
 - [scripts/test_gk_apply_worktree_family_gate.py](scripts/test_gk_apply_worktree_family_gate.py) — F-F 红先臂（2026-10-15）：`apply-worktree --code-fix` 显式 `--family` 必须与**自动族判定**一致。
+- [scripts/test_gk_arg_completeness.py](scripts/test_gk_arg_completeness.py) — Python 模块
 - [scripts/test_gk_arm_ablation_wiring.py](scripts/test_gk_arm_ablation_wiring.py) — Python 模块
 - [scripts/test_gk_ask_hold_kill.py](scripts/test_gk_ask_hold_kill.py) — Python 模块
 - [scripts/test_gk_audit_all_aggregation.py](scripts/test_gk_audit_all_aggregation.py) — Python 模块
@@ -608,11 +663,14 @@
 - [scripts/test_gk_bashpy_upgrade.py](scripts/test_gk_bashpy_upgrade.py) — test_gk_bashpy_upgrade.py — bashpy-migrate 平滑升级命令测试。
 - [scripts/test_gk_bashpy_upgrade_redteam.py](scripts/test_gk_bashpy_upgrade_redteam.py) — test_gk_bashpy_upgrade_redteam.py — 平滑升级模块红队测试（投毒篡改攻击面，2026-08-26）。
 - [scripts/test_gk_bashpy_upgrade_verify.py](scripts/test_gk_bashpy_upgrade_verify.py) — test_gk_bashpy_upgrade_verify.py — 安装钩子升级（原子落盘 / 体检 / 装包失败回滚）。
+- [scripts/test_gk_bench_chain.py](scripts/test_gk_bench_chain.py) — Python 模块
 - [scripts/test_gk_bench_compare.py](scripts/test_gk_bench_compare.py) — Python 模块
+- [scripts/test_gk_bench_repeat.py](scripts/test_gk_bench_repeat.py) — Python 模块
 - [scripts/test_gk_bench_smoke.py](scripts/test_gk_bench_smoke.py) — Python 模块
 - [scripts/test_gk_bench_thresholds.py](scripts/test_gk_bench_thresholds.py) — Python 模块
 - [scripts/test_gk_bill_channel.py](scripts/test_gk_bill_channel.py) — Python 模块
 - [scripts/test_gk_bomb_inventory.py](scripts/test_gk_bomb_inventory.py) — Python 模块
+- [scripts/test_gk_branch_guard.py](scripts/test_gk_branch_guard.py) — 单源分支守卫：保护名单精确匹配 + merged/patch-equiv/checked-out 判定 + CLI（2026-12-23）。
 - [scripts/test_gk_browser_toolface_gate.py](scripts/test_gk_browser_toolface_gate.py) — Python 模块
 - [scripts/test_gk_budget_ledger.py](scripts/test_gk_budget_ledger.py) — Python 模块
 - [scripts/test_gk_budget_snap.py](scripts/test_gk_budget_snap.py) — `gk_budget_snap.py`（`_budget_snap` 内联块下沉，2026-11-04）等价臂。
@@ -671,6 +729,7 @@
 - [scripts/test_gk_ecc_source_spec.py](scripts/test_gk_ecc_source_spec.py) — Python 模块
 - [scripts/test_gk_ecc_write_spec.py](scripts/test_gk_ecc_write_spec.py) — Python 模块
 - [scripts/test_gk_econ_params.py](scripts/test_gk_econ_params.py) — Python 模块
+- [scripts/test_gk_ed25519_guard.py](scripts/test_gk_ed25519_guard.py) — P5-P0 红先臂（2026-12-22）：小阶点/非规范 S 必须在验签前被拒。
 - [scripts/test_gk_edit_budget_accounting.py](scripts/test_gk_edit_budget_accounting.py) — Python 模块
 - [scripts/test_gk_edit_budget_declared.py](scripts/test_gk_edit_budget_declared.py) — Python 模块
 - [scripts/test_gk_edit_budget_decoupling.py](scripts/test_gk_edit_budget_decoupling.py) — Python 模块
@@ -689,9 +748,10 @@
 - [scripts/test_gk_exempt_penalty.py](scripts/test_gk_exempt_penalty.py) — Python 模块
 - [scripts/test_gk_failover_402.py](scripts/test_gk_failover_402.py) — Python 模块
 - [scripts/test_gk_family_arm_allowed.py](scripts/test_gk_family_arm_allowed.py) — Python 模块
-- [scripts/test_gk_file_cap.py](scripts/test_gk_file_cap.py) — 红先臂：单文件硬上限（REV-23，2026-10-23；owner 裁定 A + N=10）。
+- [scripts/test_gk_file_cap.py](scripts/test_gk_file_cap.py) — 红先臂：单文件硬上限（REV-23，2026-10-23；owner 裁定 A + N=16，2026-12-27 由 10 调至 16）。
 - [scripts/test_gk_finding.py](scripts/test_gk_finding.py) — test_gk_finding.py — ECC-FINDING 闭环协议状态机测试 (batch8 R-T8.2)
 - [scripts/test_gk_finding_accept_gate.py](scripts/test_gk_finding_accept_gate.py) — Python 模块
+- [scripts/test_gk_finding_carrier_commit.py](scripts/test_gk_finding_carrier_commit.py) — Python 模块
 - [scripts/test_gk_finding_check.py](scripts/test_gk_finding_check.py) — Python 模块
 - [scripts/test_gk_finding_compound.py](scripts/test_gk_finding_compound.py) — 端到端：复合 finding（真实 MoA 聚合 finding × 人评 overlay）× 释放批准硬门（2026-10-06）。
 - [scripts/test_gk_finding_conflicts.py](scripts/test_gk_finding_conflicts.py) — Python 模块
@@ -729,12 +789,14 @@
 - [scripts/test_gk_history_failloud.py](scripts/test_gk_history_failloud.py) — Python 模块
 - [scripts/test_gk_history_spill.py](scripts/test_gk_history_spill.py) — test_gk_history_spill.py — 红先臂：臂输出**全量直接落卫星片**，state 只留元数据
 - [scripts/test_gk_hook_manage.py](scripts/test_gk_hook_manage.py) — test_gk_hook_manage.py — 钩子安装/卸载的加载安全网（2026-10-28 重写验收）
+- [scripts/test_gk_host_paths.py](scripts/test_gk_host_paths.py) — Python 模块
 - [scripts/test_gk_host_write_surface.py](scripts/test_gk_host_write_surface.py) — Python 模块
 - [scripts/test_gk_hub_scheduler.py](scripts/test_gk_hub_scheduler.py) — Python 模块
 - [scripts/test_gk_io.py](scripts/test_gk_io.py) — Python 模块
 - [scripts/test_gk_json.py](scripts/test_gk_json.py) — test_gk_json.py — stdin JSON 通用工具测试（2026-08-25 批次 2 高频聚类）。
 - [scripts/test_gk_json_utils.py](scripts/test_gk_json_utils.py) — test_gk_json_utils.py — 专业 JSON 工具边界测试（2026-09-01）
 - [scripts/test_gk_key_meta.py](scripts/test_gk_key_meta.py) — `gk_key_meta.py`（`cmd_audit --key` 两段内联 heredoc 下沉，2026-11-04）。
+- [scripts/test_gk_keys_link.py](scripts/test_gk_keys_link.py) — test_gk_keys_link.py — `.keys` 跨宿主单源链接红先臂（P2，2026-11-18）。
 - [scripts/test_gk_kvm_launcher.py](scripts/test_gk_kvm_launcher.py) — Python 模块
 - [scripts/test_gk_l0_prefetch.py](scripts/test_gk_l0_prefetch.py) — Python 模块
 - [scripts/test_gk_l3_prefetch.py](scripts/test_gk_l3_prefetch.py) — Python 模块
@@ -743,6 +805,8 @@
 - [scripts/test_gk_machine_check.py](scripts/test_gk_machine_check.py) — Python 模块
 - [scripts/test_gk_main_repo.py](scripts/test_gk_main_repo.py) — Python 模块
 - [scripts/test_gk_mcp_loader.py](scripts/test_gk_mcp_loader.py) — test_gk_mcp_loader.py — MCP 加载安全网（声明 / 接线 / 决策 / SDK 版本适配）。
+- [scripts/test_gk_measure_collect.py](scripts/test_gk_measure_collect.py) — Python 模块
+- [scripts/test_gk_mechanism_autogen.py](scripts/test_gk_mechanism_autogen.py) — Python 模块
 - [scripts/test_gk_mechanism_docs.py](scripts/test_gk_mechanism_docs.py) — test_gk_mechanism_docs.py — 机制正本闸的红先臂（2026-11-16）。
 - [scripts/test_gk_mediation.py](scripts/test_gk_mediation.py) — test_gk_mediation.py — P2-Mediation #4 上下文构造测试（2026-08-26 批次 2 剩余）。
 - [scripts/test_gk_merge_cleanup_remote.py](scripts/test_gk_merge_cleanup_remote.py) — `gk_merge_cli.py --cleanup-source-remote`：合并前置闸的**对偶闸**（方案 A，2026-11-14）。
@@ -798,6 +862,7 @@
 - [scripts/test_gk_model_config_swappable.py](scripts/test_gk_model_config_swappable.py) — Python 模块
 - [scripts/test_gk_model_probe.py](scripts/test_gk_model_probe.py) — Python 模块
 - [scripts/test_gk_model_shelf.py](scripts/test_gk_model_shelf.py) — Python 模块
+- [scripts/test_gk_model_shelf_upstream.py](scripts/test_gk_model_shelf_upstream.py) — gk_model_shelf 上游探测测试（2026-12-14）。
 - [scripts/test_gk_monitor_api.py](scripts/test_gk_monitor_api.py) — test_gk_monitor_api.py -- Tests for gk_monitor_api.py
 - [scripts/test_gk_monitor_api_failover.py](scripts/test_gk_monitor_api_failover.py) — H1a 回归臂：降级链「ms 级切换 + 安全防护加固」（ECC 无——本文件随 H1a 落刀）。
 - [scripts/test_gk_monitor_decision.py](scripts/test_gk_monitor_decision.py) — Python 模块
@@ -815,6 +880,7 @@
 - [scripts/test_gk_opcap_baseline.py](scripts/test_gk_opcap_baseline.py) — test_gk_opcap_baseline.py — 判据5「判定式载体」红先臂（四环：写 / 读 / 比对 / 阈值）。
 - [scripts/test_gk_opcap_export.py](scripts/test_gk_opcap_export.py) — Python 模块
 - [scripts/test_gk_package_integrity.py](scripts/test_gk_package_integrity.py) — `gk_package_integrity` 的机检臂（2026-11-02）。
+- [scripts/test_gk_paper_parity.py](scripts/test_gk_paper_parity.py) — Python 模块
 - [scripts/test_gk_path.py](scripts/test_gk_path.py) — test_gk_path.py — B9f 红先：`gk_path.py realpath <p>`（替代两处内联 realpath）。
 - [scripts/test_gk_path_to_win.py](scripts/test_gk_path_to_win.py) — Python 模块
 - [scripts/test_gk_phase_stats.py](scripts/test_gk_phase_stats.py) — Python 模块
@@ -822,17 +888,24 @@
 - [scripts/test_gk_plan_landing_drift.py](scripts/test_gk_plan_landing_drift.py) — test_gk_plan_landing_drift.py — ECC-PLAND 落刀漂移检测器 **红先臂**（主 agent 写）
 - [scripts/test_gk_plan_lint.py](scripts/test_gk_plan_lint.py) — test_gk_plan_lint.py -- Tests for gk_plan_lint.py（W-协议确定性层 linter）
 - [scripts/test_gk_plan_lint_domain_gate.py](scripts/test_gk_plan_lint_domain_gate.py) — Python 模块
+- [scripts/test_gk_plan_lint_perf.py](scripts/test_gk_plan_lint_perf.py) — test_gk_plan_lint_perf.py — plan-lint 的两处「不做无用功」（2026-12-27，ECC-192DABBBB9BC）
 - [scripts/test_gk_plan_lint_pw.py](scripts/test_gk_plan_lint_pw.py) — Infra-3 红先臂：PW-SN 机检增量（PW-1/2/3/4/8/9）。
+- [scripts/test_gk_plan_lint_venue.py](scripts/test_gk_plan_lint_venue.py) — test_gk_plan_lint_venue.py — venue_alignment 机检（2026-12-22）
 - [scripts/test_gk_plan_pointer_select.py](scripts/test_gk_plan_pointer_select.py) — Python 模块
 - [scripts/test_gk_plan_pointer_target.py](scripts/test_gk_plan_pointer_target.py) — F-3 收口：plan 指针「命令→计划」对账（red-first，`ECC-D44630007AE9`）。
+- [scripts/test_gk_plan_refine_chain_note.py](scripts/test_gk_plan_refine_chain_note.py) — Python 模块
 - [scripts/test_gk_plan_refine_gkplan_route.py](scripts/test_gk_plan_refine_gkplan_route.py) — Python 模块
 - [scripts/test_gk_plan_refine_pipeline.py](scripts/test_gk_plan_refine_pipeline.py) — Python 模块
+- [scripts/test_gk_plan_refine_pw13.py](scripts/test_gk_plan_refine_pw13.py) — Python 模块
 - [scripts/test_gk_plan_refine_routing.py](scripts/test_gk_plan_refine_routing.py) — test_gk_plan_refine_routing.py — 红先臂：`plan-refinement <plan>` 的 **state 路由**
 - [scripts/test_gk_plan_refine_run.py](scripts/test_gk_plan_refine_run.py) — test_gk_plan_refine_run.py -- F6 红先臂：`plan-refinement --run` 单入口（形态臂）
+- [scripts/test_gk_plan_refinement_doc.py](scripts/test_gk_plan_refinement_doc.py) — Python 模块
 - [scripts/test_gk_plan_refinement_preflight.py](scripts/test_gk_plan_refinement_preflight.py) — Python 模块
 - [scripts/test_gk_plan_status_budget_seed.py](scripts/test_gk_plan_status_budget_seed.py) — 计划定稿门 + 域 state 种子盒（方案 A，owner 2026-11-14）。
 - [scripts/test_gk_plugin_manifest.py](scripts/test_gk_plugin_manifest.py) — test_gk_plugin_manifest.py — 插件 manifest + 生命周期测试（2026-08-25）。
 - [scripts/test_gk_plugin_manifest_redteam.py](scripts/test_gk_plugin_manifest_redteam.py) — test_gk_plugin_manifest_redteam.py — 插件加载安全网红队测试（2026-11-04）。
+- [scripts/test_gk_plugin_manifest_scores.py](scripts/test_gk_plugin_manifest_scores.py) — A4 manifest scores 字段（2026-12-22）
+- [scripts/test_gk_postmerge_check.py](scripts/test_gk_postmerge_check.py) — Python 模块
 - [scripts/test_gk_pr_batch_dispatch.py](scripts/test_gk_pr_batch_dispatch.py) — Python 模块
 - [scripts/test_gk_pr_review_check.py](scripts/test_gk_pr_review_check.py) — test_gk_pr_review_check.py — L10 PR 级审查实装测试（2026-09-01）
 - [scripts/test_gk_pr_score.py](scripts/test_gk_pr_score.py) — Python 模块
@@ -840,8 +913,11 @@
 - [scripts/test_gk_preflight_warn.py](scripts/test_gk_preflight_warn.py) — test_gk_preflight_warn.py -- Tests for gk_preflight_warn.py（preflight 软告警判定核心）
 - [scripts/test_gk_prior_art_egress.py](scripts/test_gk_prior_art_egress.py) — test_gk_prior_art_egress.py — 受治联网补强（B/§9.7 Q3a/Q3b/Q3e）测试
 - [scripts/test_gk_project_register.py](scripts/test_gk_project_register.py) — test_gk_project_register.py -- Tests for gk_project_register.py (域 5 入库门禁)
+- [scripts/test_gk_project_review.py](scripts/test_gk_project_review.py) — gk_project_review 的回归臂：profile 校验 / 证据扫描 / 封顶 / 指标缺失。
+- [scripts/test_gk_project_review_calibrate.py](scripts/test_gk_project_review_calibrate.py) — 梯度校准集的回归臂：schema / 单调性 / 分数带 / 锚点。
 - [scripts/test_gk_prose_findings.py](scripts/test_gk_prose_findings.py) — Python 模块
 - [scripts/test_gk_protected_audit_mcp.py](scripts/test_gk_protected_audit_mcp.py) — Python 模块
+- [scripts/test_gk_protocol_model.py](scripts/test_gk_protocol_model.py) — Python 模块
 - [scripts/test_gk_public_bridge.py](scripts/test_gk_public_bridge.py) — test_gk_public_bridge.py — 单向发布桥红先臂集（2026-11-08，owner 裁定「私仓唯一权威」）。
 - [scripts/test_gk_push_auth_url.py](scripts/test_gk_push_auth_url.py) — Python 模块
 - [scripts/test_gk_push_main_allow.py](scripts/test_gk_push_main_allow.py) — Python 模块
@@ -849,6 +925,8 @@
 - [scripts/test_gk_q2_hint_selfconsistency.py](scripts/test_gk_q2_hint_selfconsistency.py) — Python 模块
 - [scripts/test_gk_q3_persistent_block_log.py](scripts/test_gk_q3_persistent_block_log.py) — Python 模块
 - [scripts/test_gk_q4_registration_action.py](scripts/test_gk_q4_registration_action.py) — Python 模块
+- [scripts/test_gk_quota_bank.py](scripts/test_gk_quota_bank.py) — P3 额度银行红队臂（2026-12-21 owner 裁定：闲置额度制 / 零利率 / 冻结+降 max）。
+- [scripts/test_gk_quota_bank_reclaim.py](scripts/test_gk_quota_bank_reclaim.py) — P3-b reclaim（2026-12-22）
 - [scripts/test_gk_read_point_failclosed.py](scripts/test_gk_read_point_failclosed.py) — Python 模块
 - [scripts/test_gk_receive_check.py](scripts/test_gk_receive_check.py) — Python 模块
 - [scripts/test_gk_red_arm_gen.py](scripts/test_gk_red_arm_gen.py) — test_gk_red_arm_gen.py — 红先模版发生器安全网（2026-09-23，用户裁定「扩展红先测试模版」）。
@@ -860,6 +938,7 @@
 - [scripts/test_gk_red_stand.py](scripts/test_gk_red_stand.py) — test_gk_red_stand.py -- 红队常态化攻击机单测（gk_red_stand.py，2026-11-05）
 - [scripts/test_gk_red_vectors.py](scripts/test_gk_red_vectors.py) — Python 模块
 - [scripts/test_gk_reflect.py](scripts/test_gk_reflect.py) — test_gk_reflect.py -- Tests for gk_reflect.py
+- [scripts/test_gk_release_cadence.py](scripts/test_gk_release_cadence.py) — Python 模块
 - [scripts/test_gk_release_notes.py](scripts/test_gk_release_notes.py) — test_gk_release_notes.py — 发布说明生成 + 两轮机检的红先臂（2026-11-08）。
 - [scripts/test_gk_release_preflight.py](scripts/test_gk_release_preflight.py) — Python 模块
 - [scripts/test_gk_relevance_ab.py](scripts/test_gk_relevance_ab.py) — Python 模块
@@ -884,7 +963,22 @@
 - [scripts/test_gk_satellite_p1p2.py](scripts/test_gk_satellite_p1p2.py) — 卫星实装 P1/P2 交叉审查修复 —— 红先臂集（L2 --crossrev sub-1791261277 发现的 F1-F5）。
 - [scripts/test_gk_satellite_reclaim.py](scripts/test_gk_satellite_reclaim.py) — 卫星存储·**回收器 + 读面**红先臂（`ECC-0A7EBDA60149` / `ECC-2CB9AA55C53C`）。
 - [scripts/test_gk_sbom.py](scripts/test_gk_sbom.py) — Python 模块
+- [scripts/test_gk_sdk_cli_parity.py](scripts/test_gk_sdk_cli_parity.py) — test_gk_sdk_cli_parity.py — CLI 对拍 + 默认契约 + 过滤面（S1/S2 收口，2026-12-22）
+- [scripts/test_gk_sdk_docs.py](scripts/test_gk_sdk_docs.py) — test_gk_sdk_docs.py — gk-sdk 公开使用说明结构断言（S5，2026-12-22；2026-12-29 迁公开正本）
+- [scripts/test_gk_sdk_evidence.py](scripts/test_gk_sdk_evidence.py) — test_gk_sdk_evidence.py — `evidence.get` 回查面机检（S2b，2026-12-27）
+- [scripts/test_gk_sdk_gap.py](scripts/test_gk_sdk_gap.py) — Python 模块
 - [scripts/test_gk_sdk_gate_align.py](scripts/test_gk_sdk_gate_align.py) — Python 模块
+- [scripts/test_gk_sdk_isolation.py](scripts/test_gk_sdk_isolation.py) — test_gk_sdk_isolation.py — SDK 隔离机检（R31，2026-12-22）
+- [scripts/test_gk_sdk_limits.py](scripts/test_gk_sdk_limits.py) — test_gk_sdk_limits.py — 类型/枚举 + 超时/资源上限（S1 回补，2026-12-22）
+- [scripts/test_gk_sdk_log.py](scripts/test_gk_sdk_log.py) — test_gk_sdk_log.py — SDK 调用审计 sidecar 机检（P7 / S2c，2026-12-27）
+- [scripts/test_gk_sdk_mcp_bridge.py](scripts/test_gk_sdk_mcp_bridge.py) — test_gk_sdk_mcp_bridge.py — S7 MCP 透传桥（stdio JSON-RPC 2.0，2026-12-27）
+- [scripts/test_gk_sdk_parity.py](scripts/test_gk_sdk_parity.py) — test_gk_sdk_parity.py — in-process SDK ↔ 底层模块对拍（S2，2026-12-22）
+- [scripts/test_gk_sdk_propose.py](scripts/test_gk_sdk_propose.py) — test_gk_sdk_propose.py — propose 级三动词（S3，2026-12-22）
+- [scripts/test_gk_sdk_quickstart.py](scripts/test_gk_sdk_quickstart.py) — test_gk_sdk_quickstart.py — A3 quickstart 结构验收（2026-12-22）
+- [scripts/test_gk_sdk_r33.py](scripts/test_gk_sdk_r33.py) — test_gk_sdk_r33.py — capabilities + 能力覆盖（R33，2026-12-22）
+- [scripts/test_gk_sdk_review_aggregate.py](scripts/test_gk_sdk_review_aggregate.py) — test_gk_sdk_review_aggregate.py — review.aggregate 适配 + parity（R31/S6，2026-12-22
+- [scripts/test_gk_sdk_review_score.py](scripts/test_gk_sdk_review_score.py) — test_gk_sdk_review_score.py — project/paper 评审三动词（S6 收尾，2026-12-22）
+- [scripts/test_gk_sdk_schema.py](scripts/test_gk_sdk_schema.py) — test_gk_sdk_schema.py — gk-sdk/1 结构校验（S1，2026-12-22）
 - [scripts/test_gk_seal_chain.py](scripts/test_gk_seal_chain.py) — test_gk_seal_chain.py — D3a 红先臂：本地单调序号 + `prev_hash` 链。
 - [scripts/test_gk_seal_chain_b_attack.py](scripts/test_gk_seal_chain_b_attack.py) — test_gk_seal_chain_b_attack.py — 对 B（state 钉头）的**攻击实验**（决策证据，非生产实现）。
 - [scripts/test_gk_seal_scope.py](scripts/test_gk_seal_scope.py) — Python 模块
@@ -894,12 +988,14 @@
 - [scripts/test_gk_selfcheck_speed.py](scripts/test_gk_selfcheck_speed.py) — Python 模块
 - [scripts/test_gk_session_identity.py](scripts/test_gk_session_identity.py) — gk_session_identity 判别臂（finding ECC-AB2FA16E9133）。
 - [scripts/test_gk_session_isolation.py](scripts/test_gk_session_isolation.py) — Python 模块
+- [scripts/test_gk_session_mail.py](scripts/test_gk_session_mail.py) — Python 模块
 - [scripts/test_gk_session_ownership_isolation.py](scripts/test_gk_session_ownership_isolation.py) — 会话身份与 worktree 归属隔离（2026-11-12，红先）。
 - [scripts/test_gk_session_state_landing.py](scripts/test_gk_session_state_landing.py) — 序④-A v5：会话副本 state 治理落刀（red-first）。
 - [scripts/test_gk_skill_dir_trusted.py](scripts/test_gk_skill_dir_trusted.py) — Python 模块
 - [scripts/test_gk_source_scan.py](scripts/test_gk_source_scan.py) — test_gk_source_scan.py — B9a 红先（2026-10-27，锚 RED-MIGRATE-INLINE）
 - [scripts/test_gk_state.py](scripts/test_gk_state.py) — test_gk_state.py -- Tests for gk_state.py
 - [scripts/test_gk_state_async_writes.py](scripts/test_gk_state_async_writes.py) — Python 模块
+- [scripts/test_gk_state_binding.py](scripts/test_gk_state_binding.py) — Python 模块
 - [scripts/test_gk_state_bloat_reclaim.py](scripts/test_gk_state_bloat_reclaim.py) — state 撑爆闭环 · 红先臂（`ECC-2A298C57FF7E` 回收闭环 / `ECC-43D22663EFB5` ecc 封顶）。
 - [scripts/test_gk_state_domain_linkage.py](scripts/test_gk_state_domain_linkage.py) — Python 模块
 - [scripts/test_gk_state_forms.py](scripts/test_gk_state_forms.py) — Python 模块
@@ -927,8 +1023,11 @@
 - [scripts/test_gk_task_gate.py](scripts/test_gk_task_gate.py) — test_gk_task_gate.py -- Tests for gk_task_gate.py（入站窄任务数据管道节点，F-REV-21）
 - [scripts/test_gk_task_gate_group_tasks.py](scripts/test_gk_task_gate_group_tasks.py) — Python 模块
 - [scripts/test_gk_template_audit.py](scripts/test_gk_template_audit.py) — test_gk_template_audit.py — 模板登记表统一审计的安全网（2026-11-11）。
+- [scripts/test_gk_test_durations.py](scripts/test_gk_test_durations.py) — test_gk_test_durations.py — 用例耗时采集钩子（2026-12-03，调度优化 A 步）。
+- [scripts/test_gk_test_gate.py](scripts/test_gk_test_gate.py) — Python 模块
 - [scripts/test_gk_threat.py](scripts/test_gk_threat.py) — per-sid 违约台账（gk_threat）—— 红先臂集（2026-11-11）。
 - [scripts/test_gk_threat_patterns.py](scripts/test_gk_threat_patterns.py) — test_gk_threat_patterns.py — 威胁模式单一来源（2026-11-04）。
+- [scripts/test_gk_tokenizer_timeout.py](scripts/test_gk_tokenizer_timeout.py) — 红先臂：tiktoken 无本地缓存会联网阻塞 ⟹ `token_length` 必须有界等待且可降级（2026-12-03）。
 - [scripts/test_gk_trash_ttl_cron.py](scripts/test_gk_trash_ttl_cron.py) — 红先测试：`.gk-trash` 自动释放 —— TTL 默认 3 天 + cron 作业编排（W1，2026-10-06）。
 - [scripts/test_gk_turn_cache.py](scripts/test_gk_turn_cache.py) — Python 模块
 - [scripts/test_gk_two_legs.py](scripts/test_gk_two_legs.py) — Python 模块
@@ -947,6 +1046,7 @@
 - [scripts/test_gk_worktree_reclaim.py](scripts/test_gk_worktree_reclaim.py) — worktree 回收链 `apply-worktree --reclaim`（finding `ECC-35AC08DA96F0`）红先臂集。
 - [scripts/test_gk_worktree_reclaim_path_filter.py](scripts/test_gk_worktree_reclaim_path_filter.py) — Python 模块
 - [scripts/test_gk_worktree_route_visibility.py](scripts/test_gk_worktree_route_visibility.py) — F7 族（worktree/隔离·申请—分发）红先臂 —— **先看它红**，再落刀转绿。
+- [scripts/test_gk_worktree_safety.py](scripts/test_gk_worktree_safety.py) — 安全网红先臂（2026-12-06，slot-4 事故）：
 - [scripts/test_gk_worktrees_extra.py](scripts/test_gk_worktrees_extra.py) — Python 模块
 - [scripts/test_gk_write_claims.py](scripts/test_gk_write_claims.py) — Python 模块
 - [scripts/test_gk_write_claims_reclaim_guard.py](scripts/test_gk_write_claims_reclaim_guard.py) — Python 模块
@@ -954,14 +1054,18 @@
 - [scripts/test_gk_wt_domain.py](scripts/test_gk_wt_domain.py) — Python 模块
 - [scripts/test_gk_xenv_form_fsform.py](scripts/test_gk_xenv_form_fsform.py) — Python 模块
 - [scripts/test_gk_xenv_form_scope.py](scripts/test_gk_xenv_form_scope.py) — Python 模块
+- [scripts/test_gk_xplat_audit.py](scripts/test_gk_xplat_audit.py) — Python 模块
+- [scripts/test_gk_xplat_roots.py](scripts/test_gk_xplat_roots.py) — Python 模块
 - [scripts/test_gx_analyze_embeddings_selfheal.py](scripts/test_gx_analyze_embeddings_selfheal.py) — Python 模块
 - [scripts/test_hook_main_tree_git_gate.py](scripts/test_hook_main_tree_git_gate.py) — Python 模块
 - [scripts/test_hook_pytest_interpreter_gate.py](scripts/test_hook_pytest_interpreter_gate.py) — Python 模块
 - [scripts/test_hook_state_delete_guard.py](scripts/test_hook_state_delete_guard.py) — Python 模块
+- [scripts/test_hook_test_gate.py](scripts/test_hook_test_gate.py) — Python 模块
 - [scripts/test_hook_worktree_owner_gate.py](scripts/test_hook_worktree_owner_gate.py) — hook 归属闸接线臂（Gate 3c / R0.22，2026-11-10，红先）。
 - [scripts/test_install_uninstall.py](scripts/test_install_uninstall.py) — test_install_uninstall.py — 安装/卸载的「不误装、不误删」契约（2026-11-01）
 - [scripts/test_main_repo_guard.py](scripts/test_main_repo_guard.py) — 主仓只读保护：运行时派生正则 + 两处 guard 的 fail-closed 臂。
 - [scripts/test_main_repo_value_sync.py](scripts/test_main_repo_value_sync.py) — 主仓路径**单源**判据（2026-10-31 开源前置；替代原「三处字面量逐字一致」）。
+- [scripts/test_moa_essay_view.py](scripts/test_moa_essay_view.py) — test_moa_essay_view.py — 申论视图四段 + 证据锚机检（R32，2026-12-22）
 - [scripts/test_opcap_evidence_alias.py](scripts/test_opcap_evidence_alias.py) — Python 模块
 - [scripts/test_pack_release.py](scripts/test_pack_release.py) — Python 模块
 - [scripts/test_plan_refine_gate_lockdown.py](scripts/test_plan_refine_gate_lockdown.py) — Python 模块

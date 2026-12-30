@@ -53,7 +53,8 @@ class TestSignRaw:
         p = _run("sign-raw", str(priv_f), str(data))
         assert p.returncode == 0, p
         out = json.loads(p.stdout)
-        assert list(out.keys()) == ["sig", "hash"], out
+        assert list(out.keys()) == ["sig", "hash", "alg"], out
+        assert out["alg"] == "ed25519", out
         assert out["hash"] == hashlib.sha256(raw).hexdigest()
         assert len(base64.b64decode(out["sig"])) == 64
 
@@ -109,7 +110,8 @@ class TestAuditSign:
         p = _run("audit-sign", str(priv_f), str(data))
         assert p.returncode == 0, p
         out = json.loads(p.stdout)
-        assert list(out.keys()) == ["hash", "signature"], out
+        assert list(out.keys()) == ["hash", "signature", "alg"], out
+        assert out["alg"] == "ed25519", out
         assert out["hash"] == hashlib.sha256(raw).hexdigest()
         v = _run("verify-raw", str(data), out["signature"], out["hash"], str(pub_f))
         assert json.loads(v.stdout) == {"ok": True}, v

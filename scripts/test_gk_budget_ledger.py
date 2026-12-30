@@ -386,3 +386,98 @@ def test_append_concurrent_no_duplicate_seq(tmp_path):
     assert seqs == list(range(1, n + 1)), f"封链 seq 非严格递增/有重复: {seqs}"
     assert L.verify_seal(str(st), key_dir=key_dir)["ok"] is True
 
+
+# ── 2026-12-28：state-patch --set-nested 改 edit_budget ⟹ 台账补记 value_from/value_to ──
+def test_append_records_value_from_to_from_patch_result(tmp_path, monkeypatch):
+    """叶写生效值入账（独立字段，不污染提额链 `from_max`/`to_max` 语义）。"""
+    st = _state(tmp_path, {"max": 24, "used": 0, "remaining": 24})
+    _write(st, [{"ts": L._now_str(), "source": "code-fix", "kind": L.KIND_RAISE,
+                 "from_max": None, "to_max": 24}])
+    monkeypatch.setenv("GK_PATCH_RESULT", json.dumps({
+        "ok": True, "path": "gate_data.edit_budget.sessions.S1.max",
+        "old_value": 60, "value": 400}))
+    out = L.append(str(st), "state_patch_set_nested",
+                   "state-patch --set-nested gate_data.edit_budget.sessions.S1.max")
+    assert out.get("ok"), out
+    rec = out["record"]
+    assert rec.get("value_path") == "gate_data.edit_budget.sessions.S1.max", rec
+    assert rec.get("value_from") == 60 and rec.get("value_to") == 400, rec
+    assert rec["kind"] == L.KIND_BOOKKEEPING, f"value_* 污染了提额判定: {rec}"
+    assert L.count_raises(str(st))[0] == 1
+
+
+def test_append_without_patch_result_keeps_schema(tmp_path, monkeypatch):
+    monkeypatch.delenv("GK_PATCH_RESULT", raising=False)
+    st = _state(tmp_path)
+    out = L.append(str(st), "degrade", "x")
+    assert out.get("ok"), out
+    keys = {"value_path", "value_from", "value_to"} & set(out["record"])
+    assert not keys, f"无 GK_PATCH_RESULT 却多出字段: {keys}"
+
+
+def test_set_nested_old_value_and_global_max_warning(tmp_path, monkeypatch):
+    """`set-nested` 回传 old_value；改全局 max 且有会话盒 ⟹ warnings 指向 sessions.<sid>.max。"""
+    import gk_state_patch as SP
+    monkeypatch.setenv("GK_SESSION_ID", "S_CUR")
+    st = tmp_path / "st.json"
+    st.write_text(json.dumps({"gate_data": {"edit_budget": {
+        "max": 12, "used": 0, "remaining": 12,
+        "sessions": {"S1": {"max": 24, "used": 1, "remaining": 23}}}}},
+        ensure_ascii=False), encoding="utf-8")
+    out = SP.cmd_set_nested(str(st), "gate_data.edit_budget.max", "20")
+    assert out.get("ok") is True, out
+    assert out.get("old_value") == 12 and out.get("value") == 20, out
+    w = " ".join(out.get("warnings") or [])
+    assert "不影响 hook" in w and "sessions.<sid>.max" in w and "S_CUR" in w, out
+    # 会话盒写（正确通路）不告警，old_value 如实
+    out2 = SP.cmd_set_nested(str(st), "gate_data.edit_budget.sessions.S1.max", "30")
+    assert out2.get("ok") is True and out2.get("old_value") == 24, out2
+    assert not out2.get("warnings"), out2
+    # 无会话盒时改全局 max 不告警（守回归）
+    st2 = tmp_path / "st2.json"
+    st2.write_text(json.dumps({"gate_data": {"edit_budget": {"max": 12}}}), encoding="utf-8")
+    out3 = SP.cmd_set_nested(str(st2), "edit_budget.max", "20")
+    assert out3.get("ok") is True and out3.get("old_value") == 12, out3
+    assert not out3.get("warnings"), out3
+
+
+def test_cli_state_patch_records_value_from_to_e2e(tmp_path):
+    """端到端：CLI `--set-nested` 改会话盒 ⟹ 账本末行带 value_from/value_to/value_path。"""
+    import shutil
+    import subprocess
+    if shutil.which("bash") is None:
+        pytest.skip("本机无 bash（Windows 语义下 CLI 无法执行）")
+
+    def _wsl(p):
+        s = str(p).replace("\\", "/")
+        if len(s) > 1 and s[1] == ":":
+            s = "/mnt/" + s[0].lower() + s[2:]
+        return s
+
+    sb = (tmp_path / "sb").resolve()
+    sb.mkdir()
+    w = _wsl(sb)
+    r = subprocess.run(
+        ["bash", "-lc", 'ln -s "%s" "%s/scripts" && cp "%s" "%s/gatekeeper-cli.sh"'
+         % (_wsl(SD), w, _wsl(SD.parent / "gatekeeper-cli.sh"), w)],
+        capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, f"沙箱搭建失败：{r.stdout}{r.stderr}"
+    st = sb / ".gatekeeper.state"
+    st.write_text(json.dumps({
+        "stage": "ECO-EDIT", "r_phase": "R1", "worktree": w,
+        "gate_data": {"project_type": "standing", "edit_budget": {
+            "max": 8, "used": 1, "remaining": 7,
+            "sessions": {"SX": {"max": 24, "used": 3, "remaining": 21}}}},
+    }, ensure_ascii=False), encoding="utf-8", newline="\n")
+    r = subprocess.run(
+        ["bash", "-lc", 'cd "%s" && bash gatekeeper-cli.sh state-patch '
+                        '--set-nested gate_data.edit_budget.sessions.SX.max 40' % w],
+        capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, f"state-patch 失败：rc={r.returncode} {r.stdout}{r.stderr}"
+    rows = [json.loads(ln) for ln in
+            Path(str(st) + L.SUFFIX).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert rows, "预算账本未落任何行"
+    rec = rows[-1]
+    assert rec.get("value_path") == "gate_data.edit_budget.sessions.SX.max", rec
+    assert rec.get("value_from") == 24 and rec.get("value_to") == 40, rec
+

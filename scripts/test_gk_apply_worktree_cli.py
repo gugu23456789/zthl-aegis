@@ -242,6 +242,17 @@ def test_no_inline_python_c_payload_in_cmd_apply_worktree():
         f"scripts/gk_apply_worktree_cli.py（子命令已在同目录测试覆盖）")
 
 
+def test_pool_acquire_pointer_sync_is_atomic():
+    """`--pool-acquire` 抢到槽后的指针同步必须走 `set-binding`（原子 + 属主校验）。
+
+    病象（`ECC-CB6714E69884`）：原实现 `cmd_state_patch --set-top worktree` = 两次独立
+    读改写 ⟹ 并发会话互相覆盖；本块正是"acquire 返回 ok、指针却被别的会话抢写"的现场。
+    """
+    seg = _cmd_apply_worktree_seg()
+    assert 'gk_state_patch.py" set-binding' in seg, "池抢槽后的指针同步未走 `set-binding`"
+    assert "cmd_state_patch --set-top worktree" not in seg, "池抢槽仍用非原子 `--set-top`"
+
+
 def test_inline_payload_replacements_are_referenced():
     """反向臂：外移后的子命令须**真被** bash 侧调用（防空壳脚本 + 载荷被删成空）。"""
     seg = _cmd_apply_worktree_seg()

@@ -16,6 +16,7 @@
 """
 import os
 import re
+import subprocess
 
 WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
 MNT_ABS_RE = re.compile(r"^/mnt/([a-zA-Z])/(.*)$", re.S)
@@ -56,6 +57,54 @@ def win_abs_to_wsl(p: str) -> str:
     return "/mnt/%s/%s" % (m.group(1).lower(), m.group(2)) if m else p2
 
 
+def dev_worktree_roots() -> tuple:
+    """开发 worktree 根（**派生单源**；`gk_state_route` / `gk_route_center` 只消费本函数）。
+
+    P2（2026-11-18）：原两份硬编码 `HP` 字面量（违反「禁第二白名单」）。
+    优先级：env `GK_DEV_WORKTREE_ROOTS`（`os.pathsep` 分隔）> 由 `user_home()` 派生三形态：
+    ① WSL 视角 `<home>/.trae/worktrees/`；② Windows 视角（小写盘符）；③ WSL 沙箱根。
+    """
+    env = (os.environ.get("GK_DEV_WORKTREE_ROOTS") or "").strip()
+    if env:
+        return tuple(_root(x) for x in env.split(os.pathsep) if x.strip())
+    roots = []
+    home = user_home()
+    if home:
+        wsl_home = win_abs_to_wsl(home)
+        roots.append(_root(wsl_home + "/.trae/worktrees/"))
+        # Windows 视角根（小写盘符）：**不得**再经 `_root`（它会把盘符形态转回 /mnt）
+        win_home = wsl_to_win(wsl_home).replace("\\", "/").rstrip("/").lower()
+        roots.append(win_home + "/.trae/worktrees/")
+    roots.append("/root/.config/superpowers/worktrees/")
+    return tuple(dict.fromkeys(r for r in roots if r))
+
+
+def _root(p: str) -> str:
+    """根归一：`\\`→`/`、去尾斜杠 + **统一补一个** `/`（仓内既有形态）。"""
+    s = win_abs_to_wsl(p).replace("\\", "/").rstrip("/")
+    return (s + "/") if s else ""
+
+
+def _clean_root(p: str) -> str:
+    """根归一（**无**尾斜杠）：宿主配置根沿用既有 `startswith(r + "/")` 形态。"""
+    return win_abs_to_wsl(p).replace("\\", "/").rstrip("/")
+
+
+def _host_config_roots() -> tuple:
+    """宿主配置根（P2，2026-11-18）：env `GK_HOST_CONFIG_ROOTS` > `APPDATA` > `user_home()` 派生。"""
+    env = (os.environ.get("GK_HOST_CONFIG_ROOTS") or "").strip()
+    if env:
+        return tuple(dict.fromkeys(_clean_root(x) for x in env.split(os.pathsep) if x.strip()))
+    out = []
+    appdata = (os.environ.get("APPDATA") or "").strip()
+    if appdata:
+        out.append(_clean_root(win_abs_to_wsl(appdata) + "/Trae CN/User"))
+    home = user_home()
+    if home:
+        out.append(_clean_root(win_abs_to_wsl(home) + "/AppData/Roaming/Trae CN/User"))
+    return tuple(dict.fromkeys(x for x in out if x))
+
+
 def wsl_to_win(p: str) -> str:
     """WSL `/mnt/<d>/x` → Windows `C:/x`（其余原样）—— `win_abs_to_wsl` 的**反向**。
 
@@ -75,6 +124,52 @@ def native_root(root: str) -> str:
         return str(root)
     m = MNT_ABS_RE.match(str(root).replace("\\", "/"))
     return "%s:/%s" % (m.group(1).upper(), m.group(2)) if m else str(root)
+
+
+def wslpath(flag: str, p: str) -> str:
+    """**唯一** `wslpath` spawn 点（`-u` 转 WSL / `-w` 转 Windows）。
+
+    返回 "" = 宿主无 `wslpath`（原生 Windows/Linux 无此程序）、或转换失败 —— 调用方必须
+    自己决定回落（禁在此处替调用方猜）。原 `gk_main_repo._wslpath` 与 `gk_gitnexus` 内联
+    spawn 各自一份（超时还不同：5s / 10s），R5 多源漂移告警即由此而来。
+    """
+    try:
+        out = subprocess.run(["wslpath", flag, str(p)], capture_output=True, text=True,
+                             timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def to_wsl(p: str) -> str:
+    """任意形态 → **WSL 形态**（`wslpath -u` 优先，宿主无此程序 ⟹ 原样返回）。
+
+    与 `win_abs_to_wsl`（纯字符串）的分工：本函数**信任宿主自己的映射**（自定义 automount
+    根、`\\\\wsl$\\` 等非 `X:` 形态只有 `wslpath` 认得）；`win_abs_to_wsl` 是**零 spawn** 的
+    字符串归一，供高频/无子进程约束的调用面。
+
+    已是 `/` 开头 ⟹ 原样：本机 `wslpath -u /tmp/x` 会误返回 `/mnt/c/tmp/x`（2026-10-31 实测）。
+    """
+    s = str(p)
+    if s.startswith("/"):
+        return s
+    return wslpath("-u", s) or s
+
+
+def to_win(p: str) -> str:
+    """任意形态 → **Windows 形态**（`C:/…` 正斜杠）：`wslpath -w` 优先，失败则按 `/mnt/<d>/`
+    纯字符串反解；两者都不成立（非 `/mnt` 形态）⟹ 返回 ""。
+
+    返回 "" 是**契约的一部分**：调用方（`gk_gitnexus` 的 powershell 车道、`gk_main_repo.resolve`）
+    用「空 ⟹ 放弃转换/降级」判断，故不得在这里改用原样返回。
+    """
+    s = str(p)
+    w = wslpath("-w", s)
+    if w:
+        return w.replace("\\", "/")
+    return wsl_to_win(s) if MNT_ABS_RE.match(s.replace("\\", "/")) else ""
 
 
 def bash_script_argv(script: str, *args: str) -> list:
@@ -101,8 +196,9 @@ def bash_script_argv(script: str, *args: str) -> list:
 HOST_CONFIG_BASENAMES = ("hooks.json", "mcp.json", "settings.json", "settings.json.bak*")
 
 # **根**锚定宿主配置目录：刻意**不按 basename 全库认领**（`settings.json` 是极常见文件名，全库
-# 认领会把写面开得过宽）。机器根硬编码沿用仓内 `DEV_WORKTREE_ROOTS` 同款先例。
-HOST_CONFIG_ROOTS = ("<home>/AppData/Roaming/Trae CN/User",)
+# 认领会把写面开得过宽）。P2（2026-11-18）：去硬编码用户，改由 `APPDATA`/`user_home()` 派生，
+# 并留 `GK_HOST_CONFIG_ROOTS`（`os.pathsep` 分隔）换机出口。
+HOST_CONFIG_ROOTS = _host_config_roots()
 
 
 def is_host_config_path(p: str) -> bool:

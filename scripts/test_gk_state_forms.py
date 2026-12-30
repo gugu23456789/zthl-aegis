@@ -124,7 +124,8 @@ def test_write_gate_rejects_undeclared_domain_state(tmp_path):
 #   3 读取）⟹ 与 doc-align 的 51 三口径分裂，正是 `54→56` 漂移能被藏住的机制。
 #   2026-10-14（`ECC-9C3EC260D74D`）：s5.5 `workers` 命令（自适应并发度查询）使 51→52（**随批准命令
 #   同步**；`cli-protocol.md` 已由 docgen 同步，`SKILL.md` 计数同步人工补）。
-EXPECTED_CMD_REG_COUNT = 52
+#   2026-12-23：会话间 mailbox 顶层 `mail` 命令（owner 明确批准）使 52→53（**随批准命令同步**）。
+EXPECTED_CMD_REG_COUNT = 53
 
 
 def test_state_inventory_branch_lists_forms_and_writability(tmp_path):

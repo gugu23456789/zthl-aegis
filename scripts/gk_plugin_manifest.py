@@ -72,6 +72,9 @@ MANIFESTS = {
         "disabled": False,
         "write": False,
         "undo": None,
+        # A4 分值（2026-12-22 默认强制；口径 = 仓内可核证据：bomb_scan 审计 + SHA256 pin
+        # + 本体 wheel + upgrade/rollback 逆写面）。打分属**声明值**，调分须给理由。
+        "scores": {"quality": 4, "security": 5, "eval": 4},
     },
     "paper-review": {
         "id": "paper-review",
@@ -88,6 +91,7 @@ MANIFESTS = {
         "disabled": False,
         "write": False,
         "undo": None,
+        "scores": {"quality": 4, "security": 3, "eval": 4},
     },
     "git-workflow": {
         "id": "git-workflow",
@@ -112,6 +116,7 @@ MANIFESTS = {
         "disabled": False,
         "write": False,
         "undo": None,
+        "scores": {"quality": 4, "security": 3, "eval": 3},
     },
 }
 
@@ -155,6 +160,32 @@ def get_manifest(pid: str) -> dict | None:
     return copy.deepcopy(m) if m is not None else None
 
 
+SCORE_KEYS = ("quality", "security", "eval")
+
+
+def _score_errors(m: dict) -> list:
+    """A4（2026-12-22，P6 只借字段）：`scores{quality,security,eval}` 结构校验。
+
+    规则（2026-12-22 取消 opt-in ⟹ **默认强制**）：**每个** manifest 都必须带三项分值
+    （缺 ⟹ 拒绝加载，不再看 `sdk_contract` 开关）；分值须为 1..5 整数、不得有未知键
+    （伪造分/越界值 ⟹ 校验失败）。存量登记项已回填声明值；新增插件不填即登不进来。
+    """
+    sc = m.get("scores")
+    errs = []
+    if sc is None:
+        return ["manifest requires scores{quality,security,eval}（A4 默认强制，非 opt-in）"]
+    if not isinstance(sc, dict):
+        return ["scores must be object"]
+    extra = set(sc) - set(SCORE_KEYS)
+    if extra:
+        errs.append("scores 未知键: " + ",".join(sorted(extra)))
+    for k in SCORE_KEYS:
+        v = sc.get(k)
+        if not isinstance(v, int) or isinstance(v, bool) or not (1 <= v <= 5):
+            errs.append("scores.%s 须为 1..5 整数" % k)
+    return errs
+
+
 def _manifest_errors(pid: str) -> list:
     """manifest 自洽校验的纯函数（validate / cap 共用，零副作用）。
 
@@ -195,6 +226,7 @@ def _manifest_errors(pid: str) -> list:
             if not (isinstance(integ, str) and integ.strip()):
                 errors.append("npm plugin requires config.integrity (tarball sha512, 供应链 pin)")
             break
+    errors.extend(_score_errors(m))
     return errors
 
 

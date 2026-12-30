@@ -24,11 +24,22 @@ import hashlib
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
 HF_REPO = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 CACHE_DIR = os.path.expanduser("~/.cache/gk-tokenizer/deepseek-v4.1-flash")
+# 2026-12-14（owner 指令）：魔搭（ModelScope）为首选源——HF 官方与 hf-mirror 对本机
+# WSL 频繁 429；魔搭分支名 `master`（HF 为 `main`）。仓库/端点均可用 env 覆盖。
+MODELSCOPE_ENDPOINT = (os.environ.get("GK_MODELSCOPE_ENDPOINT")
+                       or "https://modelscope.cn").rstrip("/")
+MODELSCOPE_REPO = os.environ.get("GK_MODELSCOPE_REPO") or HF_REPO
+# 上游新版本探测候选（逗号分隔，env 可覆盖）：按顺序探测，首个可达仓库即视为上游最新。
+UPSTREAM_REPOS = [r.strip() for r in os.environ.get(
+    "GK_UPSTREAM_REPOS",
+    "deepseek-ai/deepseek-v4.1-flash-1214,deepseek-ai/DeepSeek-V4.1-Flash-1017",
+).split(",") if r.strip()]
 
 # ── 与模型绑定的 pin（换代时整块更新；refresh 会打印建议值）──────────────────────
 PINNED = {
@@ -58,7 +69,7 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def _download(url, dest, opener=None, timeout=120):
+def _download(url, dest, opener=None, timeout=300):
     """原子下载：先写 `.tmp` 再 rename；返回 `(sha256, bytes)`。"""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     op = opener or urllib.request.urlopen
@@ -70,18 +81,28 @@ def _download(url, dest, opener=None, timeout=120):
     return sha256_file(dest), os.path.getsize(dest)
 
 
-def _endpoint_urls(name):
-    """制品 URL 候选：`HF_ENDPOINT` → 官方 → hf-mirror（本机 WSL 直连 HF 不可达）。"""
-    eps = []
+def _endpoint_urls(name, repo=None):
+    """制品 URL 候选：**魔搭优先** → `HF_ENDPOINT` → 官方 → hf-mirror。
+
+    2026-12-14（owner 指令）：魔搭为首选源（HF 官方 / hf-mirror 对本机 429 频发）；
+    魔搭路径 `resolve/master`，HF 路径 `resolve/main`。`repo` 缺省 = `MODELSCOPE_REPO`；
+    HF 侧仓库名用 `GK_HF_REPO` 覆盖，缺省 = `HF_REPO`。
+    """
+    repo = repo or MODELSCOPE_REPO
+    urls = ["%s/models/%s/resolve/master/%s" % (MODELSCOPE_ENDPOINT, repo, name)]
+    hf_repo = os.environ.get("GK_HF_REPO") or HF_REPO
     for e in (os.environ.get("HF_ENDPOINT", ""), "https://huggingface.co",
               "https://hf-mirror.com"):
         e = (e or "").rstrip("/")
-        if e and e not in eps:
-            eps.append(e)
-    return [e + "/" + HF_REPO + "/resolve/main/" + name for e in eps]
+        if not e:
+            continue
+        u = "%s/%s/resolve/main/%s" % (e, hf_repo, name)
+        if u not in urls:
+            urls.append(u)
+    return urls
 
 
-def _download_first(urls, dest, opener=None, timeout=120):
+def _download_first(urls, dest, opener=None, timeout=300):
     """按候选顺序下载，返回 `(sha256, bytes, url)`；全失败则抛最后一个错误。"""
     last = None
     for u in urls:
@@ -107,7 +128,9 @@ def refresh(cache_dir=None, url=None, opener=None, config_url=None):
     except Exception as e:                       # noqa: BLE001 — config 缺失不阻断 tokenizer
         print("[WARN] tokenizer_config.json 下载失败（%s）" % e, file=sys.stderr)
     _u = urlsplit(used)
-    meta = {"repo": HF_REPO, "endpoint": "%s://%s" % (_u.scheme, _u.netloc),
+    _repo = (used.split("/models/", 1)[1].split("/resolve/", 1)[0]
+             if "/models/" in used else HF_REPO)
+    meta = {"repo": _repo, "endpoint": "%s://%s" % (_u.scheme, _u.netloc),
             "tokenizer_path": tok, "sha256": sha, "bytes": size,
             "config_path": cfg, "config_sha256": cfg_sha, "config_bytes": cfg_size}
     with open(os.path.join(cache_dir, "manifest.json"), "w", encoding="utf-8") as f:
@@ -274,6 +297,41 @@ def live_fingerprint(api_key=None, opener=None, timeout=60):
             "usage": data.get("usage")}
 
 
+def probe_upstream(repos=None, timeout=20, opener=None):
+    """探测上游候选仓库的 tokenizer.json 是否可达（HEAD，魔搭优先）。
+
+    2026-12-14（owner 指令「检测魔搭那边有没有更新」）：逐仓 HEAD，首个 200 即上游最新。
+    网络异常记 `ok=False` 并保留原因，不抛——上游不可达只降级为 UNKNOWN，不误判 FAIL。
+    """
+    op = opener or urllib.request.urlopen
+    out = []
+    for repo in (repos or UPSTREAM_REPOS):
+        url = "%s/models/%s/resolve/master/tokenizer.json" % (MODELSCOPE_ENDPOINT, repo)
+        req = urllib.request.Request(url, method="HEAD")
+        try:
+            with op(req, timeout=timeout) as r:
+                code = getattr(r, "status", 200)
+                out.append({"repo": repo, "ok": code == 200, "status": code})
+        except urllib.error.HTTPError as e:
+            out.append({"repo": repo, "ok": False, "status": e.code})
+        except Exception as e:                   # noqa: BLE001 — 网络不可达降级
+            out.append({"repo": repo, "ok": False, "status": 0,
+                        "reason": str(e)[:80]})
+    return out
+
+
+def upstream_rows(probes, pinned_repo=None):
+    """上游新版本行：魔搭可达的最新仓 ≠ PINNED ⟹ WARN（提示换代，不阻塞 guard）。"""
+    pinned_repo = pinned_repo or HF_REPO
+    hit = next((p for p in (probes or []) if p.get("ok")), None)
+    if not hit:
+        return [_row("upstream_latest", "UNKNOWN", "魔搭候选仓库均不可达")]
+    same = hit["repo"].lower() == pinned_repo.lower()
+    return [_row("upstream_latest", "PASS" if same else "WARN",
+                 ("%s（与 PINNED 一致）" % hit["repo"] if same
+                  else "%s（比 PINNED %s 新；换代须人工裁决）" % (hit["repo"], pinned_repo)))]
+
+
 def fingerprint_rows(observed):
     """指纹漂移：与 PINNED 不一致 ⟹ FAIL（相位 S 必须重新取证）。"""
     fp = (observed or {}).get("fingerprint")
@@ -309,6 +367,7 @@ def run_check(online=False, fingerprint=False, path=None, opener=None,
     rows += pin_checks()
     if online:
         rows += online_checks(opener=opener)
+        rows += upstream_rows(probe_upstream(opener=opener))
     observed = None
     if fingerprint:
         observed = live_fingerprint(api_key=api_key, opener=opener)

@@ -73,6 +73,48 @@ def test_main_ref_deletion_blocked(tmp_path):
     assert rc == 1 and "主分支引用删除被拒" in err, err
 
 
+def _merge_commit(repo):
+    """造一个真合并提交：master 上 c2 ← 合入 feat 的 c1（父 = [c2, c1]）。"""
+    c0 = _commit(repo, "a.txt", "a\n")
+    _git(repo, "checkout", "-q", "-b", "feat")
+    c1 = _commit(repo, "b.txt", "b\n")
+    _git(repo, "checkout", "-q", "master")
+    c2 = _commit(repo, "c.txt", "c\n")
+    _git(repo, "merge", "-q", "--no-ff", "feat", "-m", "merge feat")
+    m = (_git(repo, "rev-parse", "HEAD").stdout or "").strip()
+    return c0, c1, c2, m
+
+
+def test_merge_ticket_source_matched_allowed(tmp_path):
+    """合并提交：票据 source == new^2 ⟹ 放行（正常路径不能误伤）。"""
+    repo = _repo(tmp_path)
+    _c0, c1, c2, m = _merge_commit(repo)
+    cd = H.common_dir(str(repo))
+    H.write_ticket(cd, "refs/heads/master", c2, c1)
+    rc, err = _hook(repo, c2, m)
+    assert rc == 0, err
+
+
+def test_merge_ticket_source_mismatch_blocked(tmp_path):
+    """合并提交：票据 source ≠ new^2 ⟹ 拒绝（2026-12-25 实测到的真缺口）。"""
+    repo = _repo(tmp_path)
+    c0, _c1, c2, m = _merge_commit(repo)
+    cd = H.common_dir(str(repo))
+    H.write_ticket(cd, "refs/heads/master", c2, c0)      # 故意写错来源
+    rc, err = _hook(repo, c2, m)
+    assert rc == 1 and "TICKET_SOURCE_MISMATCH" in err, err
+
+
+def test_merge_ticket_new_unresolvable_blocked(tmp_path):
+    """new 解析不出父提交 ⟹ fail-closed（宁可拒绝，也不放过无证据的写入）。"""
+    repo = _repo(tmp_path)
+    _c0, c1, c2, _m = _merge_commit(repo)
+    cd = H.common_dir(str(repo))
+    H.write_ticket(cd, "refs/heads/master", c2, c1)
+    rc, err = _hook(repo, c2, "1" * 40)          # 非 ZERO 且不存在的 sha（ZERO 是删除通道）
+    assert rc == 1 and "TICKET_SOURCE_UNRESOLVED" in err, err
+
+
 def test_shim_validates_interpreter_is_runnable():
     """钩子 shim 必须先验证解释器**真能执行**，不能按 PATH 存在性直接采纳。
 

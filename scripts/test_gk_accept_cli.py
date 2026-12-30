@@ -167,7 +167,12 @@ def test_accept_full_is_cross_session_serialized(tmp_path):
     bl.write_text("# baseline（空）\n", encoding="utf-8")
     env = dict(os.environ, ACCEPT_BASELINE=_wsl(bl), ACCEPT_PY=_wsl(stub),
                STUB_LOG=_wsl(log), STUB_SLEEP="1.0", ACCEPT_JOBS="0",
-               ACCEPT_REUSE_TTL="0", ACCEPT_LOCK_FILE=_wsl(tmp_path / "full.lock"))
+               ACCEPT_REUSE_TTL="0", ACCEPT_LOCK_FILE=_wsl(tmp_path / "full.lock"),
+               # 本臂测的就是**锁**：外层 accept 会导出 `GK_ACCEPT_INNER=1`（防自锁）⟹
+               #   被它孵出来的 pytest 子进程会继承该值，嵌套 accept 于是**跳过取锁**，
+               #   最大并发深度恒为 2 ⟹ 在 accept 里跑必假红（本地裸跑反而绿）。
+               #   夹具必须显式复位到"跨会话调用方"身份（`ACCEPT_LOCK=1` 亦显式钉住）。
+               GK_ACCEPT_INNER="0", ACCEPT_LOCK="1")
     ps = [subprocess.Popen(["bash", _wsl(ACCEPT), "--full"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            text=True, env=env) for _ in range(2)]
@@ -236,6 +241,23 @@ def test_accept_location_exempt_list_is_valid():
         assert e not in bl, f"豁免条目同时进了基线（双重登记）：{e}"
     assert any("位置依赖" in ln for ln in txt.splitlines() if ln.lstrip().startswith("#")), \
         "豁免清单缺「为何位置依赖」说明注释"
+
+
+def test_accept_baseline_has_no_temp_snapshot_artifacts():
+    """基线守卫（2026-12-04）：`_accept_baseline.txt` 不得混入 `--snapshot` 临时夹具。
+
+    病象：`948742cc` 把一次 `--snapshot` 的临时产物（`scope: explicit`，条目指向
+    `AppData/Local/Temp/pytest-of-*/test_zz_fail.py`）提交为基线 ⟹ 真实基线被覆盖，
+    此后 accept 对任何真失败都报 `NEW`。`66c9a239` 只脱敏 runner 行，内容未清。
+    """
+    baseline = SCRIPT_DIR / "_accept_baseline.txt"
+    if not baseline.is_file():
+        pytest.skip("本机无基线文件（按需 --snapshot 生成）")
+    txt = baseline.read_text(encoding="utf-8", errors="replace")
+    assert "scope:  explicit" not in txt, "基线不得为显式临时夹具快照（scope: explicit）"
+    low = txt.lower()
+    for bad in ("pytest-of-", "appdata/local/temp", "/tmp/pytest"):
+        assert bad not in low, "基线含临时夹具路径（%s）⟹ 疑似 --snapshot 误写" % bad
 
 
 def test_accept_exempt_location_dependent_not_new(tmp_path):

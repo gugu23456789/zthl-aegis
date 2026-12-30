@@ -8,8 +8,24 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
+import threading
+import time
 
 import pytest
+
+# ── 解释器路径单源（2026-12-23）─────────────────────────────────────────────
+# 病象：`gk_sdk` 是**仓根包**（`<repo>/gk_sdk/`），而验收器 `_accept_cli.sh` 以 `scripts/`
+#   为 cwd 运行 ⟹ 仓根不在 `sys.path` ⟹ 一批 `test_gk_sdk_*.py` 在**收集期**就
+#   `ModuleNotFoundError: gk_sdk`（此前只在"从仓根裸 pytest"下绿，标准入口下根本跑不起来）。
+# 处置：在 conftest **单点**补 `scripts/` 与仓根两侧；禁每个测试文件各写一份
+#   （已有 2 份副本，本次实测另有 2 个文件因此红 ⟹ 复制粘贴是漏写之源）。
+import sys as _sys
+
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (os.path.join(_ROOT_DIR, "scripts"), _ROOT_DIR):
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 
 # ── 子进程 stdin 缺省隔离（2026-11-08，长尾/蓝屏根因止血）──────────────────────
@@ -30,6 +46,107 @@ def _popen_default_stdin(self, *args, **kwargs):
 
 
 subprocess.Popen.__init__ = _popen_default_stdin
+
+
+# ── 用例耗时采集（2026-12-03，调度优化 A 步：SJF/LPT 的数据前提）──────────────
+# 病象：xdist `--dist loadfile` 按**用例数量**静态均分（单条 20min 用例也算 1 单位）⟹
+#   尾部单 worker 空转（实测 gw0 3297s vs 其余 147–772s）。
+# 处置：每 phase 的结构化记录先在内存缓冲，**每 25 条刷一次盘**（摊薄 open/write，
+#   相对 150ms/次的 spawn 可忽略）；每 worker 独立文件避免并发交错；控制器不落盘
+#   （xdist 会把 worker 报告转发上来，否则重复计数）。
+#   `GK_TEST_DURATIONS` 指基路径（"0" = 关闭；缺省写系统临时目录）。
+#   只读钩子：不改任何用例语义；写入异常一律吞掉（统计失败不得让测试变红）。
+_DUR_BASE = os.environ.get("GK_TEST_DURATIONS", "").strip()
+if not _DUR_BASE:
+    _DUR_BASE = os.path.join(tempfile.gettempdir(), "gk-test-durations.jsonl")
+_DUR_BUF = []
+_DUR_CONTROLLER = False
+
+
+def _duration_path() -> str:
+    """每 worker 一个文件（`dur.jsonl` → `dur.gw0.jsonl`），避免并发追加交错。"""
+    gw = os.environ.get("PYTEST_XDIST_WORKER", "")
+    if not gw:
+        return _DUR_BASE
+    root, ext = os.path.splitext(_DUR_BASE)
+    return root + "." + gw + (ext or ".jsonl")
+
+
+def _flush_durations() -> None:
+    """把缓冲一次性追加落盘；失败即丢弃本批（统计面不得影响测试结果）。"""
+    if _DUR_BASE == "0" or not _DUR_BUF:
+        return
+    try:
+        data = "".join(json.dumps(r, ensure_ascii=False) + "\n"
+                       for r in _DUR_BUF).encode("utf-8")
+        fd = os.open(_duration_path(), os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o644)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except Exception:  # noqa: BLE001 — 统计面不得影响测试结果
+        pass
+    finally:
+        _DUR_BUF.clear()
+
+
+def pytest_runtest_logreport(report):
+    """累积 `setup/call/teardown` 三段耗时；每 25 条刷盘（`GK_TEST_DURATIONS=0` 关闭）。"""
+    global _HB_NODEID
+    _HB_NODEID = report.nodeid
+    if _DUR_BASE == "0" or _DUR_CONTROLLER:
+        return
+    _DUR_BUF.append({"nodeid": report.nodeid, "when": report.when,
+                     "duration": round(float(report.duration), 6),
+                     "outcome": report.outcome,
+                     "worker": os.environ.get("PYTEST_XDIST_WORKER", "")})
+    if len(_DUR_BUF) >= 25:
+        _flush_durations()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """会话收尾强制刷盘（覆盖不足 25 条的尾巴）。"""
+    _flush_durations()
+
+
+# ── 心跳（2026-12-03，配合 gk_watchdog --heartbeat）──────────────────────────
+# 病象：`--idle` 只看日志 mtime，而 `-q` 下长用例运行期间**零输出** ⟹ 正常长用例被误杀。
+# 处置：每 worker 起一个 daemon 线程，每 `GK_TEST_HEARTBEAT_S`（默认 10s）覆写心跳文件
+#   `GK_TEST_HEARTBEAT`（worker 加 `.gwN` 后缀；控制器不写）⟹ 看门狗按 `base*` 取最新
+#   mtime 判活，击杀时打印最后 nodeid。写入异常一律吞掉（统计面不得影响测试）。
+_HB_BASE = os.environ.get("GK_TEST_HEARTBEAT", "").strip()
+_HB_NODEID = ""
+_HB_STARTED = False
+
+
+def _hb_path() -> str:
+    """每 worker 一个心跳文件（`hb` → `hb.gw0`），避免并发覆写互相掩盖。"""
+    gw = os.environ.get("PYTEST_XDIST_WORKER", "")
+    return _HB_BASE + (("." + gw) if gw else "")
+
+
+def _hb_loop() -> None:
+    """daemon 心跳：定期覆写 `{ts,pid,worker,nodeid}`（单行 JSON）。"""
+    while True:
+        try:
+            with open(_hb_path(), "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"ts": time.time(), "pid": os.getpid(),
+                                     "worker": os.environ.get("PYTEST_XDIST_WORKER", ""),
+                                     "nodeid": _HB_NODEID}) + "\n")
+        except Exception:  # noqa: BLE001 — 心跳失败不得影响测试
+            pass
+        try:
+            time.sleep(float(os.environ.get("GK_TEST_HEARTBEAT_S", "10") or "10"))
+        except (TypeError, ValueError):
+            time.sleep(10)
+
+
+def _hb_start() -> None:
+    global _HB_STARTED
+    if _HB_STARTED or not _HB_BASE:
+        return
+    _HB_STARTED = True
+    threading.Thread(target=_hb_loop, daemon=True, name="gk-test-heartbeat").start()
 
 
 # ── 单测看门狗（2026-11-03，全量取证引出）─────────────────────────────────────
@@ -78,6 +195,13 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers",
         "serial: 时间/资源敏感，禁止在 xdist 并行段运行（由 _accept_cli.sh 串行段执行）")
+    # 耗时采集：控制器（xdist 主进程）不落盘——worker 的报告会被转发上来，重复计数。
+    global _DUR_CONTROLLER
+    _DUR_CONTROLLER = (bool(getattr(config.option, "numprocesses", 0))
+                       and not os.environ.get("PYTEST_XDIST_WORKER"))
+    # 心跳同理：控制器不写（否则 worker 全挂时心跳仍新鲜 ⟹ 看门狗看不出死锁）。
+    if not _DUR_CONTROLLER:
+        _hb_start()
 
 
 @pytest.fixture

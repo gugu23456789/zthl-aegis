@@ -83,19 +83,88 @@ def test_read_side_union_after_spillover(tmp_path, monkeypatch):
 
 
 def test_write_views_stay_main_only(tmp_path, monkeypatch):
-    """写路径仍 main-only（union 回写 = `MU_BACKCAST_NEGATIVE`）：溢出条目**不得**回流主台账。"""
+    """写路径对溢出条目 = **显式回灌**（非 union 回写）：close 先回灌主台账再落终态，
+    主台账与片各一条、无重复；union 口径不变（2026-12-23 ③ 溢出逆出口）。"""
     import gk_json_utils as JU
     monkeypatch.setattr(JU, "ECC_MAX_OPEN", 1, raising=True)
     st = _mkstate(tmp_path)
     _register_n(st, 3)
     spilled_id = next(f["id"] for f in _shard_rows(st) if f.get("status") == "open")
-    try:
-        F.close(st, spilled_id, "manual")
-    except Exception:  # noqa: BLE001 — 冷存条目不可写（已知边界），此处只验「未回流」
-        pass
-    assert spilled_id not in {f.get("id") for f in _main_rows(st)}, \
-        "溢出条目被写路径复制回主台账（MU_BACKCAST_NEGATIVE）"
+    assert spilled_id not in {f.get("id") for f in _main_rows(st)}
+    out = F.close(st, spilled_id, "manual", accept_hard=False)
+    assert out.get("status") == "closed", out
+    main_ids = [f.get("id") for f in _main_rows(st)]
+    assert main_ids.count(spilled_id) == 1, "回灌后主台账应恰有一条（禁重复）"
     assert spilled_id in {f.get("id") for f in F.load_findings_union(st)}, "片内条目被误删"
+    closed = next(f for f in _main_rows(st) if f.get("id") == spilled_id)
+    assert closed.get("status") == "closed"
+
+
+def test_closed_soft_trim_keeps_open_and_newest_closed(tmp_path, monkeypatch):
+    """③ closed 软裁剪轴：closed 超 ECC_KEEP_CLOSED ⟹ 最旧 closed 先溢出；open 一条不碰。"""
+    import gk_json_utils as JU
+    monkeypatch.setattr(JU, "ECC_KEEP_CLOSED", 2, raising=True)
+    rows = []
+    for i in range(4):
+        rows.append({"id": "C-%d" % i, "status": "closed", "title": "closed %d" % i,
+                     "closed_at": "2026-01-0%d" % (i + 1)})
+    rows.append({"id": "O-1", "status": "open", "title": "open one",
+                 "created_at": "2026-01-01"})
+    st = _mkstate(tmp_path, rows)
+    r = F.spillover_open(st)
+    assert r.get("spilled") == 2, r
+    assert r.get("spilled_ids") == ["C-0", "C-1"], r
+    main_ids = {f.get("id") for f in _main_rows(st)}
+    assert {"C-2", "C-3", "O-1"} <= main_ids, main_ids
+    assert "O-1" not in r.get("spilled_ids", [])
+
+
+def test_byte_axis_spills_closed_before_open(tmp_path, monkeypatch):
+    """③ byte 轴方向修正：逼体积时先挪 closed、open 留在主台账（原为 open 优先）。"""
+    import gk_json_utils as JU
+    rows = [{"id": "C-1", "status": "closed", "title": "c" * 80,
+             "closed_at": "2026-01-01"},
+            {"id": "O-1", "status": "open", "title": "o" * 80,
+             "created_at": "2026-01-01"}]
+    st = _mkstate(tmp_path, rows)
+    import json as _json
+    body = len(_json.dumps(rows, ensure_ascii=False).encode("utf-8"))
+    monkeypatch.setattr(JU, "ECC_KEEP_CLOSED", 10, raising=True)
+    monkeypatch.setattr(JU, "ECC_MAX_BYTES", body - 10, raising=True)
+    r = F.spillover_open(st)
+    assert r.get("spilled") >= 1, r
+    assert "O-1" in {f.get("id") for f in _main_rows(st)}, "open 被先挪走（方向反了）"
+    assert "C-1" in r.get("spilled_ids", []), r
+
+
+def test_cli_restore_brings_spilled_back(tmp_path, monkeypatch):
+    """③ 显式出口：CLI `restore` 把溢出片条目回灌主台账；重复调用给 already_in_main。"""
+    import gk_json_utils as JU
+    import io
+    import contextlib
+    monkeypatch.setattr(JU, "ECC_KEEP_CLOSED", 1, raising=True)
+    rows = [{"id": "C-0", "status": "closed", "title": "closed 0",
+             "closed_at": "2026-01-01"},
+            {"id": "C-1", "status": "closed", "title": "closed 1",
+             "closed_at": "2026-01-02"}]
+    st = _mkstate(tmp_path, rows)
+    F.spillover_open(st)
+    assert "C-0" not in {f.get("id") for f in _main_rows(st)}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            F.main(["restore", st, "C-0"])
+        except SystemExit as e:
+            assert e.code == 0, e
+    assert "C-0" in {f.get("id") for f in _main_rows(st)}
+    buf2 = io.StringIO()
+    with contextlib.redirect_stdout(buf2):
+        try:
+            F.main(["restore", st, "C-0"])
+            raise AssertionError("二次 restore 应 exit 1")
+        except SystemExit as e:
+            assert e.code == 1, e
+    assert "already_in_main" in buf2.getvalue()
 
 
 def test_spillover_leaf_has_ttl_and_reclaim_sees_finding(tmp_path, monkeypatch):

@@ -18,8 +18,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from gk_plan_lint import (CHECK_PW_ASSUME, CHECK_PW_CONST, CHECK_PW_FORM_SUFFIX,  # noqa: E402
-                          CHECK_PW_LANDING, CHECK_PW_LANDING_DUP, CHECK_PW_SEC,
-                          CHECK_PW_WRITE_IMPL, CHECK_PW_WRITE_ONLY, CHECK_SWITCH, lint)
+                          CHECK_PW_LANDING, CHECK_PW_LANDING_DUP, CHECK_PW_REFS,
+                          CHECK_PW_SEC, CHECK_PW_WRITE_IMPL, CHECK_PW_WRITE_ONLY,
+                          CHECK_SWITCH, lint)
 
 
 def _mk(tmp_path, files):
@@ -243,3 +244,82 @@ def test_pw12_seal_registered_ok(tmp_path):
     plan.write_text("载体 = `<state>.edit-log.jsonl.seal`。\n", encoding="utf-8")
     f = lint(str(plan), str(repo))
     assert _levels(f, CHECK_PW_FORM_SUFFIX) == [], f
+
+
+# ── PW-14 参考正本影响声明 ─────────────────────────────────────────────────
+
+_META_HEAD = ("<!-- META\nphases: P1\ntarget_repo: r\nproject_type: implementation\n"
+              "worktree_needed: false\n%s-->\n")
+
+
+def _refs_plan(tmp_path, files, refs_impact, body=""):
+    repo = _mk(tmp_path / "repo", files)
+    plan = repo / "plan.md"
+    meta = "" if refs_impact is None else "refs_impact: %s\n" % refs_impact
+    plan.write_text((_META_HEAD % meta) + body, encoding="utf-8")
+    return str(plan), str(repo)
+
+
+def _refs_findings(findings):
+    return [(lv, d) for c, lv, d in findings if c == CHECK_PW_REFS]
+
+
+def test_pw14_missing_declaration_when_scripts_touched(tmp_path):
+    plan, repo = _refs_plan(tmp_path, {"scripts/gk_x.py": "X = 1\n"}, None,
+                            "改 `scripts/gk_x.py` 的行为。\n")
+    f = lint(plan, repo)
+    assert ("high", "缺 META `refs_impact`：计划触及机制面/参考正本，须声明改法"
+            "（无 / fix-error / refresh-facts / merge / new）") in _refs_findings(f), f
+
+
+def test_pw14_none_with_reason_ok(tmp_path):
+    plan, repo = _refs_plan(tmp_path, {"scripts/gk_x.py": "X = 1\n"}, "none — 纯测试补齐",
+                            "改 `scripts/gk_x.py` 的测试。\n")
+    assert _refs_findings(lint(plan, repo)) == []
+
+
+def test_pw14_none_without_reason_is_medium(tmp_path):
+    plan, repo = _refs_plan(tmp_path, {"scripts/gk_x.py": "X = 1\n"}, "无",
+                            "改 `scripts/gk_x.py`。\n")
+    assert ("medium", "`refs_impact: 无` 须附理由（`— 原因`）") in _refs_findings(lint(plan, repo))
+
+
+def test_pw14_phantom_doc_is_high(tmp_path):
+    plan, repo = _refs_plan(tmp_path, {"references/real.md": "# x\n"},
+                            "fix-error:references/ghost.md")
+    assert any(lv == "high" and "幻影正本" in d for lv, d in _refs_findings(lint(plan, repo)))
+
+
+def test_pw14_new_on_existing_doc_is_medium(tmp_path):
+    plan, repo = _refs_plan(tmp_path, {"references/real.md": "# x\n"}, "new:references/real.md")
+    assert any(lv == "medium" and "已存在" in d for lv, d in _refs_findings(lint(plan, repo)))
+
+
+def test_pw14_refresh_facts_needs_registered_doc_with_marker(tmp_path):
+    files = {
+        "references/real.md": "# 无事实块\n",
+        "references/other.md": "# y\n",
+        "references/mechanism-registry.json": '{"mechanisms": [{"id": "other", '
+                                              '"doc": "references/other.md"}]}',
+    }
+    plan, repo = _refs_plan(tmp_path, files, "refresh-facts:references/real.md")
+    ds = [d for _lv, d in _refs_findings(lint(plan, repo))]
+    assert any("未登记机制登记表" in d for d in ds), ds
+    assert any("无 GK 事实块标记" in d for d in ds), ds
+
+
+def test_pw14_refresh_facts_registered_with_marker_ok(tmp_path):
+    files = {
+        "references/real.md": "# x\n\n<!-- GK-MECH:START real -->\n<!-- GK-MECH:END -->\n",
+        "references/mechanism-registry.json": '{"mechanisms": [{"id": "real", '
+                                              '"doc": "references/real.md"}]}',
+    }
+    plan, repo = _refs_plan(tmp_path, files, "refresh-facts:references/real.md")
+    assert _refs_findings(lint(plan, repo)) == []
+
+
+def test_pw14_landing_ref_must_be_declared(tmp_path):
+    body = "| # | 任务 | 落刀点 |\n|:--|:--|:--|\n| T1 | 补写 | `references/real.md` |\n"
+    plan, repo = _refs_plan(tmp_path, {"references/real.md": "# x\n"}, "none — 只读核对", body)
+    ds = [d for _lv, d in _refs_findings(lint(plan, repo))]
+    assert any("落刀点正本未在 `refs_impact` 声明" in d for d in ds), ds

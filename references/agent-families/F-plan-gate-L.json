@@ -1,0 +1,15 @@
+{
+  "family": "F-plan-gate-L",
+  "match": {"any": ["plm:L:"]},
+  "tier": 3,
+  "edit_quota": 10,
+  "allowed_paths": ["scripts/gk_plan_lint.py", "references/plan-sdk.md",
+                    "scripts/test_gk_plan_lint.py", "scripts/test_gk_plan_lint_pw.py",
+                    "scripts/test_gk_plan_lint_domain_gate.py", "scripts/test_gk_plan_lint_perf.py",
+                    "scripts/test_gk_plan_lint_venue.py"],
+  "forbidden_paths": ["docs/", "gatekeeper-cli.sh", ".gitignore"],
+  "narrow_task_template": "修 {anchor}。\n\n**唯一落刀面 = 机检规则/正本（scripts/ 与 references/）**。禁止改 `gatekeeper-cli.sh`、`docs/`（含 `docs/plans/` 与 `docs/analysis/`）、`.gitignore` —— 你只负责把 plan-gate L 类 finding 指出的机检层缺口补上。\n\n## 落刀要求\n1. **红先**：先在既有 `scripts/test_gk_plan_lint*.py`（或 finding 摘要点名的测试文件）补一个 HEAD 必红用例，覆盖摘要指出的缺口；确认红后再改实现。\n2. 只改必要函数；判据语义有变更时**同一提交**同步 `references/plan-sdk.md` 正本（否则 merge-gate 报正本未更新 WARN）。\n3. ⛔ 禁止放宽/删除既有断言；⛔ 禁止改其它族的测试文件；⛔ 禁止把修复写成恒绿（新检查项须有「无输入/无组合时零 finding」的负臂）。\n4. 不新增 CLI 命令（`_CMD_REG` 在保护区）；需要新参数时挂在既有命令上。\n\n## 判据自检\n- 验收命令：{verify_cmd}\n- 判据自检：改动后跑一次真实调用（非单测）确认输出形状与文档一致；若只改文档则跑 `python3 scripts/gk_mechanism_docs.py --check`。",
+  "test_first": "scripts/test_gk_plan_lint.py（红先：先补 HEAD 必红的失败用例）",
+  "verify_cmd": "python3 scripts/gk_test_gate.py run --files scripts/test_gk_plan_lint.py scripts/test_gk_plan_lint_pw.py scripts/test_gk_plan_lint_domain_gate.py --json",
+  "affected_tests": ["scripts/test_gk_plan_lint.py", "scripts/test_gk_plan_lint_pw.py", "scripts/test_gk_plan_lint_domain_gate.py"]
+}

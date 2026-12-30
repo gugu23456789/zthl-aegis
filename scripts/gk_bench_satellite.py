@@ -195,6 +195,8 @@ def main(argv=None):
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--out-dir", default="")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--repeat", type=int, default=0,
+                   help="采样轮次（0=按挡位：smoke 1 / quick|full 3）；多轮取分位中位并记 spread_cv")
     a = p.parse_args(argv)
     if a.smoke:
         mode = "smoke"
@@ -202,10 +204,12 @@ def main(argv=None):
         reclaim_n = 10
     elif a.full:
         mode = "full"
-        # 3000 条 × batch=1 会让 full 跑到十几分钟；大规模用 batch=100 测吞吐，
-        # batch=1 只保留 1000 条测逐条索引成本。
+        # 2026-12-25（口径重定）：b=1 的代价是**每次调用固定 ~0.5s**（全量 state 重写），
+        #   1000 条只是把同一数字重复 1000 遍（27 分钟/轮，三轮 ≈80 分钟），信噪比极低。
+        #   200 条仍能给出 p50/p95 并证明「逐条 vs 批 100」的 100× 摊薄差；
+        #   大规模吞吐仍由 batch=100 的 1000/3000 条覆盖。场景名随 n 变化 ⟹ 基线须同批重采。
         cases = [(n, b, k) for k in ("finding", "history")
-                 for n, b in ((1000, 1), (1000, 100), (3000, 100))]
+                 for n, b in ((200, 1), (1000, 100), (3000, 100))]
         payloads, state_bytes, reclaim_n = [1024], 128 * 1024, 50
     else:
         mode = "quick"
@@ -213,12 +217,17 @@ def main(argv=None):
         #   batch=1 的逐条路径仍由 full/夜间覆盖（太慢，发布前门不跑）。
         cases = [(1000, 100, k) for k in ("finding", "history")]
         payloads, state_bytes, reclaim_n = [1024], 128 * 1024, 30
-    scenarios = []
-    for payload in payloads:
-        for n, b, kind in cases:
-            print("[bench-sat] %s n=%d b=%d p=%d" % (kind, n, b, payload),
-                  file=sys.stderr)
-            scenarios.append(run_append(kind, n, b, payload, state_bytes))
+    def _collect():
+        rows = []
+        for payload in payloads:
+            for n, b, kind in cases:
+                print("[bench-sat] %s n=%d b=%d p=%d" % (kind, n, b, payload),
+                      file=sys.stderr)
+                rows.append(run_append(kind, n, b, payload, state_bytes))
+        return rows
+
+    repeat = C.repeat_of(mode, a.repeat)
+    scenarios = C.median_rows(C.collect_rounds(_collect, repeat))
     gc = []
     for s in scenarios[:2]:
         state = os.path.join(s["state_dir"], "state.json")
@@ -235,7 +244,8 @@ def main(argv=None):
               and all(r["ok"] and r["append_ok"] for r in reclaim),
         "mode": mode,
         "config": {"cases": cases, "payloads": payloads,
-                   "state_bytes": state_bytes, "reclaim_records": reclaim_n},
+                   "state_bytes": state_bytes, "reclaim_records": reclaim_n,
+                   "repeat": repeat},
         "scenarios": scenarios,
         "gc": gc,
         "reclaim": reclaim,

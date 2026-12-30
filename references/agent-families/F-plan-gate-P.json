@@ -1,0 +1,12 @@
+{
+  "family": "F-plan-gate-P",
+  "match": {"any": ["plm:P:"]},
+  "tier": 3,
+  "edit_quota": 6,
+  "allowed_paths": ["docs/plans/"],
+  "forbidden_paths": ["scripts/", "gatekeeper-cli.sh", "references/", "docs/analysis/", ".gitignore"],
+  "narrow_task_template": "修 {anchor}。\n\n**唯一落刀面 = 计划文档（docs/plans/ 下计划文本）**。禁止改 `scripts/`、`gatekeeper-cli.sh`、`references/`、`docs/analysis/`、`.gitignore` —— 你只负责把 plan-gate P 类 finding 摘要里的条款修订落成文本。\n\n## 落刀要求\n1. 只改 finding 摘要点名的条款（逐条对应），不顺手重写其它章节；不改 META 字段（除非摘要明确要求）。\n2. 新增/改写的验收判据须在**同一行**内嵌可执行命令与通过条件（如 `python3 …` / `bash …` / `==`），否则写侧机检 `L-CRITERION` 会报 medium。\n3. 新增引用须给锚（`path:line` 或 `§N`）；⛔ 禁止写裸行号锚（`L<数字>` 形态，行漂移必漂）。\n4. 涉及判定口径变更时，同步更新 §3 判据与 §5/§6 对应条目，保持引用闭合（不添悬空 `§`/`path:line`）。\n\n## 判据自检\n- 落刀后主 agent 跑 `{verify_cmd}`：须 high/medium=0（info 不计）；若出现 `PW-LANDING`/`L-ANCHOR` 等新 finding，先核对是否由你的改动引入。\n- 红先口径：先在计划中 `rg` 定位缺失/错误条款并留原文，再落刀；你**不跑测试**、不自证，落刀后把每个 `edit` 返回值原样贴回。\n- 若发现 finding 摘要与计划现状冲突（例如条款已改写但摘要仍按旧文指控），**不要**自行放宽判据：在报告里点出冲突行并交 owner 裁决。",
+  "test_first": "scripts/test_gk_plan_lint_domain_gate.py（写侧机检回归；红先口径 = 先在计划中定位缺陷条款再改文本）",
+  "verify_cmd": "python3 scripts/gk_plan_lint.py <plan-file> --repo . --json-compact（要求 high/medium=0）",
+  "affected_tests": ["scripts/test_gk_plan_lint.py", "scripts/test_gk_plan_lint_pw.py", "scripts/test_gk_plan_lint_domain_gate.py"]
+}

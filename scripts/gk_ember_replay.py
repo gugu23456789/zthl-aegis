@@ -177,7 +177,11 @@ def verify_ed25519(pub_key_file: str, sig_b64: str, message: bytes) -> dict:
         return {"status": "invalid", "detail": "sig len=" + str(len(sig)) + " != 64"}
     try:
         pub = load_pem_public_key(open(pub_key_file, "rb").read())
+        from gk_ed25519_guard import assert_safe as _assert_safe, UnsafeKey as _UnsafeKey
+        _assert_safe(pub, sig)                  # P5：小阶点/非规范 S ⟹ invalid
         pub.verify(sig, message)
+    except _UnsafeKey:
+        return {"status": "invalid", "detail": "unsafe key/sig（小阶点或非规范 S）"}
     except InvalidSignature:
         return {"status": "invalid", "detail": "Ed25519 验签失败（协调篡改/密钥轮换）"}
     except Exception as e:

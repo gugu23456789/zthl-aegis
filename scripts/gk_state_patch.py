@@ -132,6 +132,13 @@ def cmd_update_gate_data(state_path: str, fragment: str, *,
                 "error": "update-gate-data 拒绝整体替换 gate_data.wt_domain",
                 "hint": "域桶请用 `state-patch wt-domain <state> bind|unbind <token> <path>`"
                         "（§17-2 域桶单一写通路）"}
+    # 2026-12-24：`worktrees_extra` 同理 —— 整份替换副本可把悬空项/任意路径塞进允许集，
+    #   绕开 RC1 单一写通路（历史实测：`.../spz` 悬空项长期留驻且无任何告警）。
+    if "worktrees_extra" in obj:
+        return {"ok": False,
+                "error": "update-gate-data 拒绝整体替换 gate_data.worktrees_extra",
+                "hint": "worktrees_extra 请用 `state-patch worktrees-extra <state> bind|unbind "
+                        "<path>`（RC1 单一写通路）"}
     # 2026-10-27（方案 B）：`dispatch_tickets` 整份替换可把 `used_at` 清空（单次票退化为重放票）。
     if _DISPATCH_TICKET_KEYS & set(obj):
         return {"ok": False,
@@ -292,6 +299,7 @@ def cmd_set_top(state_path: str, key: str, value_json: str) -> dict:
       · 空 key
       · `_` 前缀内部键（`_checksum` 等由 `_write_state` 单点重算）
       · `gate_data`（禁成为绕过 update-gate-data fragment 校验的后门）
+      · **绑定键 `worktree`/`branch`**（2026-12-23 起 fail-closed ⟹ 唯一写面 = `set-binding`）
       · value 非合法 JSON（禁静默当字符串写）
     写回走 `gk_state._write_state`（SHA256 checksum 单一事实）。
     """
@@ -305,6 +313,14 @@ def cmd_set_top(state_path: str, key: str, value_json: str) -> dict:
     if k in _TOP_DENY:
         return {"ok": False,
                 "error": f"set-top 拒绝 {k!r} —— {_TOP_DENY[k]}"}
+    if k in _BINDING_KEYS:
+        # 2026-12-23（方案 A 收口）：`worktree`/`branch` 是**绑定对**，只许经 `set-binding`
+        #   单事务写（上一版此处只发 `set_top_binding_non_atomic` 告警）。告警拦不住并发互踢
+        #   （实测半夜仍被别的会话把指针改到 slot-2/slot-0）⟹ 升级为**拒写**。
+        #   逃生舱 = `set-binding ... --force`（显式覆盖，审计面留 forced:true）。
+        return {"ok": False, "error": "SET_TOP_BINDING_DENIED", "key": k,
+                "hint": ("绑定对唯一写通路 = `set-binding <state> <worktree> <branch|''>"
+                         " [--force]`（单事务 + 属主校验 + claim 同步）")}
     _pre = gk_state._read_state(state_path)
     if "error" in _pre:
         return {"ok": False, "error": _pre["error"]}
@@ -318,16 +334,71 @@ def cmd_set_top(state_path: str, key: str, value_json: str) -> dict:
     w = update_state(state_path, lambda d: d.__setitem__(k, val) or d)
     if "error" in w:
         return {"ok": False, "error": w["error"]}
-    # §17-4 A 步②：写顶层 `worktree` 叶 ⟹ 同步 claim 生命周期（fail-soft / sid-gated / 主树排除）。
-    #   best-effort：台账同步**绝不**阻断 state 写入（异常一律吞掉）。
-    if k == "worktree" and isinstance(val, str) and val.strip():
-        try:
-            import gk_write_claims as _wc
-            _wc.sync_state_worktree(worktree=val, sid=os.environ.get("GK_SESSION_ID", ""),
-                                    source="state-patch")
-        except Exception:  # noqa: BLE001
-            pass
+    # 绑定键的 claim 同步已随写面并入 `set-binding`（其 return 前调 `sync_state_worktree`）；
+    #   本命令不再可能触达 `worktree`（上方 `SET_TOP_BINDING_DENIED` 拒写）⟹ 此处无同步动作。
     return {"ok": True, "key": k, "value": val, "checksum": _state_checksum(w["data"])}
+
+
+
+# 绑定键（成对语义）：`worktree` 决定写面/归属，`branch` 决定记账面。
+_BINDING_KEYS = ("worktree", "branch")
+
+
+def cmd_set_binding(state_path: str, worktree: str, branch: str = "", *,
+                    force: bool = False, cwd: str = "") -> dict:
+    """`worktree` + `branch` **原子绑定**（2026-12-23，ECC-CB6714E69884 修复）。
+
+    病象（实测）：两键分两次 `set-top`（各持一次 `state_lock`）⟹ 并发下会话 A 写 `worktree`、
+    会话 B 写 `branch`，落成「worktree=别人槽 + branch=我的分支」的**混合对**；下游 Gate 3/4
+    按错树判权（本会话因此被反复拦 EDIT），且无属主校验 ⟹ 任何会话可把写面指到别人的槽。
+
+    修法：
+      ① **单事务**：一次 `update_state` 写两键（禁两次锁窗口交错）；
+      ② **属主校验**：目标 worktree 必须由本会话持有（单源 = `gk_worktree_owner.check`，
+         `autoclaim=False` 不首写认领）；不符 ⟹ `BINDING_OWNER_MISMATCH` fail-closed；
+      ③ 逃生舱：`force=True`（显式覆盖；审计面留 `forced: true`）；
+      ④ 归属闸自身不可用（导入失败等）⟹ fail-open，但**显式标记** `owner_check="unavailable"`。
+    """
+    wt = (worktree or "").strip()
+    br = (branch or "").strip()
+    if not wt:
+        return {"ok": False, "error": "set-binding worktree 不能为空",
+                "hint": "usage: set-binding <state> <worktree> <branch|''> [--force]"}
+    owner_info = {"owner_check": "skipped"}
+    if not force:
+        try:
+            import gk_worktree_owner as _own
+            ids = _own.caller_identities(cwd or os.getcwd(),
+                                         extra=(os.environ.get("GK_SESSION_ID", ""),))
+            chk = _own.check(wt, ids, autoclaim=False)
+            owner_info = {"owner_check": "ok", "decision": chk.get("decision"),
+                          "reason": chk.get("reason"), "callers": ids}
+            if chk.get("decision") != "allow":
+                return {"ok": False, "error": "BINDING_OWNER_MISMATCH",
+                        "detail": {"worktree": wt, "reason": chk.get("reason"),
+                                   "callers": ids},
+                        "hint": "该 worktree 不由本会话持有：换自己的槽，或显式 --force 覆盖"}
+        except Exception as e:  # noqa: BLE001 — 归属闸不可用：fail-open 但留痕
+            owner_info = {"owner_check": "unavailable", "error": str(e)[:200]}
+
+    def _apply(d):
+        d["worktree"] = wt
+        if br:
+            d["branch"] = br
+        return d
+
+    w = update_state(state_path, _apply)
+    if "error" in w:
+        return {"ok": False, "error": w["error"]}
+    try:
+        import gk_write_claims as _wc
+        _wc.sync_state_worktree(worktree=wt, sid=os.environ.get("GK_SESSION_ID", ""),
+                                source="state-patch:set-binding")
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "worktree": wt, "branch": br or None,
+            "checksum": _state_checksum(w["data"]),
+            "forced": bool(force), **owner_info}
 
 
 def cmd_del_top(state_path: str, key: str) -> dict:
@@ -410,7 +481,26 @@ def cmd_worktrees_extra(state_path: str, op: str, path: str,
                 new.append(p)
         else:
             new = [x for x in new if x != p]
-        changed = new != norm
+        # 2026-12-24：历史遗留副本 `gate_data.worktrees_extra` 与顶层双写不同步时，只残留在
+        #   副本里的项**永不被告警**（route-check 与 reclaim 的 dangling 扫描只读顶层；实测
+        #   `.../worktrees/spz-gatekeeper-r-sequence/spz` 已不存在却长期留驻）。该键存在时按
+        #   同 op 同步对齐（unbind 能清掉副本里的项；bind 不影响）；不存在则不动（零新增键）。
+        gd = data.get("gate_data")
+        gd_list = gd.get("worktrees_extra") if isinstance(gd, dict) else None
+        gd_new, gd_norm = None, None
+        if isinstance(gd_list, list):
+            gd_norm = []
+            for e in gd_list:
+                n = _as_norm(e) if isinstance(e, str) else ""
+                if n and n not in gd_norm:
+                    gd_norm.append(n)
+            gd_new = list(gd_norm)
+            if op == "bind":
+                if p not in gd_new:
+                    gd_new.append(p)
+            else:
+                gd_new = [x for x in gd_new if x != p]
+        changed = (new != norm) or (gd_new is not None and gd_new != gd_norm)
         if not changed:
             return {"ok": True, "changed": False, "op": op, "path": p,
                     "worktrees_extra": norm}
@@ -418,6 +508,8 @@ def cmd_worktrees_extra(state_path: str, op: str, path: str,
             return {"ok": True, "changed": True, "dry_run": True, "op": op,
                     "path": p, "worktrees_extra": new}
         data["worktrees_extra"] = new
+        if gd_new is not None and gd_new != gd_norm:
+            gd["worktrees_extra"] = gd_new
         w = gk_state._write_state(data, state_path)
         if not w.get("ok", False):
             return {"ok": False, "error": w.get("error", "state 写入失败"),
@@ -749,6 +841,11 @@ def _path_denied(segs: list) -> str:
             return f"`_` 前缀内部键禁写：{s}"
     if segs[0] == "worktrees_extra":
         return "worktrees_extra 请用 `apply-worktree --bind/--unbind`（RC1 单一写通路）"
+    # 2026-12-24：漏前缀/带前缀两形态都拦 —— 原判据只看 `segs[0]` ⟹ `gate_data.worktrees_extra`
+    #   可经 set-nested/append-list 写入（reclaim 的 dangling 扫描只读顶层 ⟹ 副本里的悬空项
+    #   永不告警，`.../spz` 悬空项即由此长期留驻）。
+    if segs[0] == "gate_data" and len(segs) > 1 and segs[1] == "worktrees_extra":
+        return "worktrees_extra 请用 `apply-worktree --bind/--unbind`（RC1 单一写通路）"
     # host-3（§19.7）：载荷键禁经定点写面（set-nested/append-list）写入。含**漏前缀**形态
     # （原始 segs 首段即载荷键 ⟹ 归位后成 `gate_data.<载荷键>`），故两侧都在判据面内。
     _head = segs[1] if (segs[0] == "gate_data" and len(segs) >= 2) else segs[0]
@@ -816,8 +913,12 @@ def _prepare_leaf(path: str, value_json: str) -> tuple:
     return (segs, _ceiling_clamp(segs, val)), None
 
 
-def _apply_leaf(data: dict, segs: list, val) -> None:
-    """在 `data` 上写一个定点叶；容器目标 ⟹ `_PatchReject`（保 G4 语义）。"""
+def _apply_leaf(data: dict, segs: list, val):
+    """在 `data` 上写一个定点叶；容器目标 ⟹ `_PatchReject`（保 G4 语义）。
+
+    返回被覆盖的旧值（缺键 ⟹ None）——2026-12-28：供 `state-patch --set-nested` 把
+    「改了哪一格、旧值/新值」带给预算台账（`value_from` / `value_to` 可复算）。
+    """
     parent, err = _walk_to_parent(data, segs)
     if parent is None:
         raise _PatchReject(err)
@@ -826,14 +927,17 @@ def _apply_leaf(data: dict, segs: list, val) -> None:
         raise _PatchReject(
             f"目标 `{'.'.join(segs)}` 已是容器（dict/list）⟹ 整键替换被禁（G4），"
             "请写到更深的叶子")
+    old = parent.get(leaf)
     parent[leaf] = val
+    return old
 
 
 def cmd_set_nested_batch(state_path: str, items: list) -> dict:
     """一轮多叶写**合并为一次** state 事务（WAL 单条记录）；任一叶非法 ⟹ 整批零写。
 
     `items = [{"path": "gate_data.a.b", "value": "<json>"}, ...]`；同批同路径重复写按顺序
-    生效（最后写胜），与逐条调用语义一致。返回值含 `count` / `paths` / `values`。
+    生效（最后写胜），与逐条调用语义一致。返回值含 `count` / `paths` / `values` /
+    `old_values`（每叶被覆盖的旧值，缺键 ⟹ None）。
     """
     prepared, paths, values = [], [], []
     for i, it in enumerate(items or []):
@@ -850,10 +954,12 @@ def cmd_set_nested_batch(state_path: str, items: list) -> dict:
         values.append(pair[1])
     if not prepared:
         return {"ok": False, "error": "空批次：items 为空"}
+    old_values = []
 
     def _mut(d):
+        del old_values[:]
         for segs, val in prepared:              # 顺序生效（同批重复路径 = 最后写胜）
-            _apply_leaf(d, segs, val)
+            old_values.append(_apply_leaf(d, segs, val))
         return d
 
     try:
@@ -863,7 +969,23 @@ def cmd_set_nested_batch(state_path: str, items: list) -> dict:
     if not w.get("ok", False):
         return {"ok": False, "error": w.get("error", "state 写入失败"),
                 "detail": w.get("detail", "")}
-    return {"ok": True, "count": len(prepared), "paths": paths, "values": values}
+    out = {"ok": True, "count": len(prepared), "paths": paths, "values": values,
+           "old_values": old_values}
+    # 2026-12-28：改**全局** `edit_budget.max` 且存在会话盒 ⟹ hook 读的是会话盒
+    #   （`sessions.<sid>.max`），全局值对 hook 无效（不改会静默误导）。直接回 warnings。
+    if "gate_data.edit_budget.max" in paths:
+        _gd = (w.get("data") or {}).get("gate_data") if isinstance(w, dict) else None
+        _sess = (_gd.get("edit_budget") or {}).get("sessions") if isinstance(_gd, dict) else None
+        if isinstance(_sess, dict) and _sess:
+            _sids = sorted(_sess.keys())
+            _cur = str(os.environ.get("GK_SESSION_ID", "") or "")
+            out["warnings"] = [
+                "改全局 gate_data.edit_budget.max 不影响 hook（hook 读会话盒 "
+                "gate_data.edit_budget.sessions.<sid>.max）；请改 "
+                "state-patch --set-nested gate_data.edit_budget.sessions.<sid>.max <json>"
+                + (f"（当前会话: {_cur}）" if _cur else "")
+                + f"（现存会话盒: {', '.join(_sids[:5])}）"]
+    return out
 
 
 def cmd_set_nested(state_path: str, path: str, value_json: str) -> dict:
@@ -880,7 +1002,11 @@ def cmd_set_nested(state_path: str, path: str, value_json: str) -> dict:
     if not r.get("ok"):
         r.setdefault("path", path)
         return r
-    return {"ok": True, "path": r["paths"][0], "value": r["values"][0]}
+    out = {"ok": True, "path": r["paths"][0], "value": r["values"][0],
+           "old_value": r["old_values"][0]}
+    if r.get("warnings"):
+        out["warnings"] = r["warnings"]
+    return out
 
 
 def cmd_append_list(state_path: str, path: str, item_json: str) -> dict:
@@ -940,6 +1066,11 @@ def main(argv: list[str]) -> int:
                 return 0
         elif cmd == "set-top" and len(rest) >= 3:
             out = cmd_set_top(rest[0], rest[1], rest[2])
+        elif cmd == "set-binding" and len(rest) >= 3:
+            out = cmd_set_binding(rest[0], rest[1], rest[2],
+                                  force=("--force" in rest[3:]),
+                                  cwd=(rest[rest.index("--cwd") + 1]
+                                       if "--cwd" in rest[:-1] else ""))
         elif cmd == "del-top" and len(rest) >= 2:
             out = cmd_del_top(rest[0], rest[1])
         elif cmd == "set-nested" and len(rest) >= 3:
@@ -977,6 +1108,7 @@ def main(argv: list[str]) -> int:
                    "error": "usage: update-best <state> <score> <stage> <r_phase> <ts> | "
                             "update-gate-data <state> <json-fragment|@file> | "
                             "set-top <state> <key> <json-value> | "
+                            "set-binding <state> <worktree> <branch|''> [--force] [--cwd C] | "
                             "del-top <state> <key> | "
                             "set-nested <state> <a.b.c> <json-value|@file> | "
                             "append-list <state> <a.b.c> <json-item|@file> | "

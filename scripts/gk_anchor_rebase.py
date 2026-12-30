@@ -149,6 +149,181 @@ def _new_ref(ref: str, start: int, end=None) -> str:
     return ref[:m.start()] + "%s%d%s%d" % (m.group(1), start, m.group(3) or "-", end)
 
 
+def _resolve_target(skill_dir: str, ref_path: str):
+    """把文档里的 `path` 引用解析到仓内实际文件（候选同序 = `gk_doc_align.check_anchor_existence`）。"""
+    base = Path(skill_dir)
+    rel = str(ref_path or "").replace("\\", "/").lstrip("./")
+    if not rel:
+        return None
+    cands = [base / rel, base / "scripts" / Path(rel).name,
+             base / "references" / Path(rel).name, base / "docs" / rel,
+             base / "docs" / "plan-backup" / Path(rel).name,
+             base / "docs" / "plans" / Path(rel).name,
+             base / "docs" / "analysis" / Path(rel).name]
+    return next((c for c in cands if c.is_file()), None)
+
+
+def _git_blobs(skill_dir: str, rev: str, rels) -> dict:
+    """一次 `git cat-file --batch` 取多个 `rev:rel` 的全文（**消除 per-ref 进程启动**）。
+
+    2026-12-24（性能，实测 212s → 1 次进程）：原实现对**每条**漂移锚各起一次
+    `git show <rev>:<rel>` —— 493 条候选 ≈ 212s（cProfile：`CreateProcess` 90s +
+    线程等待 115s），是合并期锚同步的全部耗时。改成单进程批量读 ⟹ 耗时与候选数解耦。
+    返回 `{rel: [lines] | None}`；对象缺失 / 非 blob ⟹ `None`（调用方记 `base_blob_missing`）。
+    """
+    import subprocess
+
+    rels = sorted({str(r) for r in rels if str(r).strip()})
+    if not rels:
+        return {}
+    payload = "".join("%s:%s\n" % (rev, r) for r in rels).encode("utf-8")
+    try:
+        p = subprocess.run(["git", "-C", str(skill_dir), "cat-file", "--batch"],
+                           input=payload, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out, i, res = (p.stdout or b""), 0, {}
+    for r in rels:
+        nl = out.find(b"\n", i)
+        if nl < 0:
+            break
+        head = out[i:nl].decode("utf-8", "replace").split()
+        i = nl + 1
+        if len(head) != 3 or head[1] != "blob":
+            res[r] = None                       # `<name> missing` / 非 blob 对象
+            continue
+        try:
+            size = int(head[2])
+        except ValueError:
+            res[r] = None
+            continue
+        res[r] = out[i:i + size].decode("utf-8", "replace").splitlines()
+        i += size + 1                           # 内容后的换行分隔符
+    return res
+
+
+def auto_plan(skill_dir: str, base_rev: str = "", plans_roots=None) -> dict:
+    """自动重钉**安全档**（2026-12-24，用户裁定 A+B 的 A 面）—— 只动「无歧义」的条目：
+
+      ① `rebase_plan.repin` / `.repin_range` 中 `hits_total == 1`（声明符号在目标文件**唯一**命中）；
+      ② `base_rev` 给出时：**合并位移内容指纹** —— 取合并前 blob 里该锚所在行的原文，在当前
+         目标文件里**唯一**命中才重钉（只处理单行锚 `path:NNN`；多命中/空行/缺 blob ⟹ 跳过）；
+      ③ 其余（多命中/无符号/外部件/EOF）一律不猜 ⟹ 进 `skipped`。
+
+    失败模式纪律：宁可少改、不改错 —— 所有自动项都必须「唯一」。返回结构同 `plan_edits`，
+    直接喂 `apply_edits`。零 API、只读（不改任何文件）。
+    """
+    from gk_doc_align import check_anchor_existence
+
+    # 解析缓存共享（2026-12-24）：`check_anchor_existence` 已把每条锚→被引文件的解析结果
+    #   算过一遍；下面 base_rev 分支直接复用，避免同 `rel` 再跑 7 个候选 `is_file()`。
+    rcache: dict = {}
+    r = check_anchor_existence(skill_dir, resolve_cache=rcache)
+    plan = r.get("rebase_plan") or {}
+    edits, skipped, seen = [], [], set()
+
+    for it in plan.get("repin", []):
+        doc, ref = it.get("doc"), it.get("ref")
+        if int(it.get("hits_total") or 0) != 1:
+            skipped.append({"doc": doc, "ref": ref,
+                            "why": "multi_hit:%s" % it.get("hits_total")})
+            continue
+        edits.append({"doc": doc, "doc_line": it["doc_line"], "old": ref,
+                      "new": _new_ref(ref, int(it["suggested_line"])),
+                      "symbol": it.get("symbol"), "hits_total": 1, "source": "auto_symbol"})
+        seen.add((doc, ref))
+    for it in plan.get("repin_range", []):
+        doc, ref = it.get("doc"), it.get("ref")
+        if int(it.get("hits_total") or 0) != 1:
+            skipped.append({"doc": doc, "ref": ref,
+                            "why": "multi_hit:%s" % it.get("hits_total")})
+            continue
+        edits.append({"doc": doc, "doc_line": it["doc_line"], "old": ref,
+                      "new": _new_ref(ref, int(it["suggested_start"]),
+                                      int(it["suggested_end"])),
+                      "symbol": it.get("symbol"), "hits_total": 1, "source": "auto_symbol"})
+        seen.add((doc, ref))
+
+    if base_rev:
+        # 两阶段（2026-12-24 性能）：先做**零 git** 的静态过滤（锚形态 / 目标解析 / 仓内相对
+        #   路径），再把全部目标文件**一次**批量取 blob —— 见 `_git_blobs` 的实测依据。
+        pend, rels, tc, tc_rel = [], set(), {}, {}
+        base_root = Path(skill_dir).resolve()
+        # 候选 = 漂移面（T0/T1）+ 无断言 T2 + 冻结存量（可能被位移治愈的）
+        _cand = (r.get("drifted") or []) + (r.get("unasserted") or []) + (r.get("baselined") or [])
+        for a in _cand:
+            doc, ref = a.get("doc"), a.get("ref")
+            if (doc, ref) in seen:
+                continue
+            m = re.fullmatch(r"(.+?):(\d+)$", str(ref or ""))
+            if not m:
+                skipped.append({"doc": doc, "ref": ref, "why": "not_single_line_anchor"})
+                continue
+            ref_path, line_no = m.group(1), int(m.group(2))
+            # 同一条被引路径会被几十条锚共享 ⟹ 解析结果缓存（原每锚 7 次 `is_file` stat）；
+            #   key 规范化与 `check_anchor_existence` 的 `rel` 逐字一致，故直接命中共享缓存。
+            _rk = str(ref_path).replace("\\", "/").lstrip("./")
+            if _rk not in tc:
+                tc[_rk] = (rcache[_rk] if _rk in rcache
+                           else _resolve_target(skill_dir, ref_path))
+            tgt = tc[_rk]
+            if tgt is None:
+                skipped.append({"doc": doc, "ref": ref, "why": "target_missing"})
+                continue
+            # `Path.resolve()` 在 POSIX 上逐级 lstat ⟹ 同一目标文件被重复解析就是重复 I/O，
+            #   按 `str(tgt)` 缓存（唯一文件数 ≪ 候选数；实测 lstat 2924 次 ≈ 3.2s）。
+            _tk = str(tgt)
+            if _tk not in tc_rel:
+                try:
+                    tc_rel[_tk] = tgt.resolve().relative_to(base_root).as_posix()
+                except ValueError:
+                    tc_rel[_tk] = None
+            rel_t = tc_rel[_tk]
+            if rel_t is None:
+                skipped.append({"doc": doc, "ref": ref, "why": "target_outside_repo"})
+                continue
+            pend.append((a, ref, line_no, rel_t, tgt))
+            rels.add(rel_t)
+        blobs = _git_blobs(skill_dir, base_rev, rels)
+        currents = {}
+        for a, ref, line_no, rel_t, tgt in pend:
+            old_lines = blobs.get(rel_t)
+            if old_lines is None:
+                skipped.append({"doc": a.get("doc"), "ref": ref, "why": "base_blob_missing"})
+                continue
+            if not (0 < line_no <= len(old_lines)):
+                skipped.append({"doc": a.get("doc"), "ref": ref, "why": "base_line_missing"})
+                continue
+            anchor_text = old_lines[line_no - 1].strip()
+            if not anchor_text:
+                skipped.append({"doc": a.get("doc"), "ref": ref, "why": "base_line_blank"})
+                continue
+            # 关键防误钉（2026-12-24）：旧 blob 该行必须「仍像是这条锚所指的内容」——
+            # 含该锚的任一 probe word。否则基线里的旧漂移会被「随机旧行」误钉到无关行。
+            _pw = [str(w).lower() for w in (a.get("probe_words") or [])]
+            if not _pw or not any(w in anchor_text.lower() for w in _pw):
+                skipped.append({"doc": a.get("doc"), "ref": ref,
+                                "why": "base_line_not_matching_probe"})
+                continue
+            key = str(tgt)
+            if key not in currents:
+                currents[key] = tgt.read_text(encoding="utf-8",
+                                             errors="replace").splitlines()
+            hits = [i + 1 for i, ln in enumerate(currents[key])
+                    if ln.strip() == anchor_text]
+            if len(hits) != 1:
+                skipped.append({"doc": a.get("doc"), "ref": ref,
+                                "why": "fingerprint_hits:%d" % len(hits)})
+                continue
+            edits.append({"doc": a.get("doc"), "doc_line": a["doc_line"], "old": ref,
+                          "new": _new_ref(ref, hits[0]),
+                          "hits_total": 1, "source": "auto_fingerprint"})
+            seen.add((a.get("doc"), ref))
+
+    return {"edits": edits, "skipped": skipped,
+            "manual_untouched": len(plan.get("manual", []))}
+
+
 def apply_edits(skill_dir: str, edits, apply: bool = False, plans_roots=None) -> list:
     """按文档分组改写；返回逐条结果（`applied` / `not_found` / `preview`）。"""
     by_doc: dict = {}
@@ -187,6 +362,7 @@ def _main(argv: list) -> int:
         return 0 if args else 2
     skill_dir = args[0]
     docs, apply, refs, mapping = [], False, [], {}
+    auto, base_rev = False, ""
     # 2026-09-26（ECC-1FA6B6E7D15C）：仓外计划根 —— env 缺省源 + 显式 `--plans-root` 追加。
     # ⚠ CLI 侧 `cmd_anchor_rebase` 在 `PROTECTED_REGION::gate` 内（禁改）⟹ 新参数靠**原样转发**
     #   既有参数表 + env 携带，无需改 CLI。
@@ -208,6 +384,10 @@ def _main(argv: list) -> int:
             i += 2
         elif args[i] == "--apply":
             apply = True; i += 1
+        elif args[i] == "--auto":
+            auto = True; i += 1
+        elif args[i] == "--base-rev" and i + 1 < len(args):
+            base_rev = args[i + 1]; i += 2
         elif args[i] == "--json":
             i += 1
         else:
@@ -218,6 +398,18 @@ def _main(argv: list) -> int:
         print(json.dumps({"ok": False, "error": "no plans root under %s" % skill_dir
                           + "（技能仓 docs/plans + --plans-root / env GK_ANCHOR_REBASE_ROOTS）"}))
         return 2
+
+    if auto:
+        p = auto_plan(skill_dir, base_rev=base_rev, plans_roots=plans_roots)
+        res = apply_edits(skill_dir, p["edits"], apply=apply, plans_roots=plans_roots)
+        not_found = [r for r in res if r["status"] == "not_found"]
+        print(json.dumps({
+            "ok": not not_found, "auto": True, "apply": apply, "base_rev": base_rev,
+            "paths": sorted({d.strip() for d in docs if d and d.strip()}),
+            "edits": len(p["edits"]), "skipped": len(p["skipped"]),
+            "manual_untouched": p["manual_untouched"], "results": res,
+        }, ensure_ascii=False, indent=2))
+        return 1 if not_found else 0
 
     p = plan_edits(skill_dir, docs, refs=refs, mapping=mapping, plans_roots=plans_roots)
     res = apply_edits(skill_dir, p["edits"], apply=apply, plans_roots=plans_roots)

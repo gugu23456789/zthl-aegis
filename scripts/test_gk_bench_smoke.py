@@ -45,8 +45,14 @@ def test_bench_gate_smoke():
 
 
 def test_bench_runtime_smoke():
-    """治理热点 smoke：路由 / 计划指针 / 速率闸三条（merge 只在 full 跑）。"""
+    """治理热点 smoke：路由 / 计划指针 / 速率闸 / SDK 封套 / SDK 日志（merge 只在 full 跑）。
+
+    场景集合是**契约**：少一条 ⟹ 基线里的 `suite:scenario` 悬空、合并前置闸拦下整次合并；
+    多跑少跑都会被这里立刻发现（2026-12-26 实测事故的同型守卫，2026-12-29 补 SDK 两条）。
+    """
     r = _run("gk_bench_runtime.py", ["--smoke", "--json"])
     assert r["ok"] is True
     assert [s["scenario"] for s in r["scenarios"]] == [
-        "route-resolve", "plan-pointer", "rate-guard"]
+        "route-resolve", "plan-pointer", "rate-guard",
+        "sdk-envelope", "sdk-log-append", "state-verify", "evidence-lookup"]
+    assert all(s["ops"] > 0 for s in r["scenarios"]), r["scenarios"]

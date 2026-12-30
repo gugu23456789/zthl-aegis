@@ -1434,6 +1434,9 @@ class TestSubagentRoleReachesRunnerEnv:
             "SUBAGENT_DS_RETRY": "0",
             "GK_MIMO_DISABLED": "1",
             "SUAGENT_PYTHON": _to_wsl_path(stub),
+            # 桩派发（桩只 echo STUB_CALLED）不得把报告写进**真仓** docs/analysis/subagent：
+            # 那是 doc-align `subagent_unlogged` 的对账面，残留即 FAIL（实测 12 份）。
+            "GK_SUBAGENT_REPORT_DIR": _to_wsl_path(tmp_path / "subagent-reports"),
             "GK_GX_DIR": _to_wsl_path(gxdir),
             "GK_GX_TIMEOUT": "2", "GK_GX_STATUS_TIMEOUT": "2",
             "GK_GX_ANALYZE_TIMEOUT": "2",

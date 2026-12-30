@@ -207,3 +207,79 @@ def test_hashl_anchor_is_repinnable(tmp_path):
     r = apply_edits(str(d), p["edits"], apply=True)
     assert r and r[0]["status"] == "applied", r
     assert "scripts/gk_demo.py#L11 route" in _doc(d).read_text(encoding="utf-8")
+
+
+# ── 自动重钉安全档（2026-12-24，用户裁定 A+B 的 A 面）─────────────────────────
+def test_auto_plan_unique_symbol_is_applied(tmp_path):
+    """唯一命中（hits_total==1）的声明符号锚 ⟹ 自动排入 edits（source=auto_symbol）。"""
+    from gk_anchor_rebase import auto_plan
+    d = _mk(tmp_path, ":1")
+    p = auto_plan(str(d))
+    assert len(p["edits"]) == 1, p
+    assert p["edits"][0]["source"] == "auto_symbol", p["edits"][0]
+    assert p["edits"][0]["new"] == "scripts/gk_demo.py:11", p["edits"][0]
+    # 落盘后漂移清零（自动项真的钉对）
+    res = apply_edits(str(d), p["edits"], apply=True)
+    assert res and res[0]["status"] == "applied", res
+
+
+def test_auto_plan_multi_hit_is_skipped(tmp_path):
+    """多命中（hits_total>1）⟹ 不猜、进 skipped（防塌陷误钉，ECC-0895762624EB）。"""
+    from gk_anchor_rebase import auto_plan
+    docs = tmp_path / "docs" / "plans"
+    docs.mkdir(parents=True)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "gk_demo.py").write_text(
+        _BODY + "# route again\n", encoding="utf-8")
+    (docs / "p.md").write_text(_ANCHOR % ":1", encoding="utf-8")
+    p = auto_plan(str(tmp_path))
+    assert p["edits"] == [], p["edits"]
+    assert any(s["why"].startswith("multi_hit") for s in p["skipped"]), p["skipped"]
+
+
+def _git_commit_all(repo: Path, msg: str) -> None:
+    import subprocess
+    for args in (["init", "-q"], ["add", "-A"],
+                 ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", msg]):
+        r = subprocess.run(["git", "-C", str(repo), *args],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-400:]
+
+
+def test_auto_plan_fingerprint_repins_merge_shift(tmp_path):
+    """合并位移内容指纹：`--base-rev` 下旧 blob 该行原文在当前文件唯一命中 ⟹ 自动重钉。"""
+    from gk_anchor_rebase import auto_plan
+    (tmp_path / "docs" / "plans").mkdir(parents=True)
+    (tmp_path / "scripts").mkdir()
+    old_body = "# alpha\nbeta = 1\nZEBRA_MARKER = 1\n# tail\n"
+    new_body = "# added\nadded = 1\n# added2\nadded = 2\n" + old_body   # +4 行位移
+    p = tmp_path / "scripts" / "gk_demo.py"
+    p.write_text(old_body, encoding="utf-8")
+    doc = tmp_path / "docs" / "plans" / "p.md"
+    doc.write_text("见 scripts/gk_demo.py:3 的 zebra 标记。\n", encoding="utf-8")
+    _git_commit_all(tmp_path, "old")
+    p.write_text(new_body, encoding="utf-8")              # 工作区 = 合并后（未提交）
+    plan = auto_plan(str(tmp_path), base_rev="HEAD")
+    fp = [e for e in plan["edits"] if e.get("source") == "auto_fingerprint"]
+    assert len(fp) == 1, plan
+    assert fp[0]["old"] == "scripts/gk_demo.py:3", fp[0]
+    assert fp[0]["new"] == "scripts/gk_demo.py:7", fp[0]
+
+
+def test_auto_plan_fingerprint_requires_probe_match(tmp_path):
+    """防误钉：旧 blob 该行不含锚的 probe word ⟹ 不当作位移重钉（跳过）。"""
+    from gk_anchor_rebase import auto_plan
+    (tmp_path / "docs" / "plans").mkdir(parents=True)
+    (tmp_path / "scripts").mkdir()
+    old_body = "# alpha\nbeta = 1\nUNRELATED_CONST = 1\n# tail\n"
+    new_body = "# added\n" + old_body
+    p = tmp_path / "scripts" / "gk_demo.py"
+    p.write_text(old_body, encoding="utf-8")
+    (tmp_path / "docs" / "plans" / "p.md").write_text(
+        "见 scripts/gk_demo.py:3 的 zebra 标记。\n", encoding="utf-8")
+    _git_commit_all(tmp_path, "old")
+    p.write_text(new_body, encoding="utf-8")
+    plan = auto_plan(str(tmp_path), base_rev="HEAD")
+    assert not [e for e in plan["edits"] if e.get("source") == "auto_fingerprint"], plan["edits"]
+    assert any(s["why"] == "base_line_not_matching_probe" for s in plan["skipped"]), \
+        plan["skipped"]

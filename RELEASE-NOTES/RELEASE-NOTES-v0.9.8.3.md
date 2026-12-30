@@ -81,7 +81,6 @@
 | `test_gk_ecc_sink` 仍断言内联 `satellite_index` | S3 已停写内联、改侧车 ⟹ `KeyError`（既有债） | 断言改查 `.satellite-index.jsonl` 侧车 |
 
 另有两条发布门自身的漂移修复：`gk_doc_release --strict` 在干净环境恒红 ——
-（a）论文目录不存在被算 WARN（无法检测 ≠ 发现漂移，改 SKIP，且不回显本机路径）；
 （b）`test_gk_sdk_parity` 类"显式标注待建"的臂名被判成文实分裂（否定上下文豁免词补 待建/未落地/TBD）。
 
 单向发布桥 `scripts/gk_public_bridge.py` 本版新增：预检 → 过滤导出 → 整树镜像 → commit →
@@ -112,3 +111,5 @@ S2 验收项 `test_gk_sdk_parity`（in-process 与 CLI 字段等价对拍）**�
 - 定向验收：`test_oss_scrub` / `test_gk_repo_index` / `test_gk_model_probe` /
   `test_gk_ecc_sink` / `test_gk_closeout_order_branch` / `test_gk_public_bridge` 全绿；
 - `gk_doc_release --strict`：PASS（facts / align / claims）。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

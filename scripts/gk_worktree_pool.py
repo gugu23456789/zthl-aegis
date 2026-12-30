@@ -61,6 +61,37 @@ def _pnorm(p) -> str:
     return str(p or "").replace("\\", "/").rstrip("/")
 
 
+# 2026-12-22：跨平台路径归一（与 gk_route_center._wt_key 同口径；C:\x / C:/x / /mnt/c/x / /c/x 等价）。
+# 池层此前只有 _pnorm（不处理盘符↔/mnt），导致 Windows 形态 root 算出的 pool_dir 与 WSL 形态不同。
+def _key(p) -> str:
+    s = str(p or "").replace("\\", "/").rstrip("/")
+    if not s:
+        return ""
+    m = re.match(r"^([A-Za-z]):/(.*)$", s)
+    if m:
+        s = "/" + m.group(1).lower() + "/" + m.group(2)
+    m2 = re.match(r"^/mnt/([A-Za-z])/(.*)$", s)
+    if m2:
+        s = "/" + m2.group(1).lower() + "/" + m2.group(2)
+    return os.path.normpath(s).lower()
+
+
+# 2026-12-22：本平台可访问形态（WSL 下 C:/x → /mnt/c/x；Windows 下 /mnt/c/x → C:/x），保留大小写。
+def _abs_host(p) -> str:
+    s = str(p or "").replace("\\", "/").rstrip("/")
+    if not s:
+        return ""
+    if os.name == "nt":
+        m = re.match(r"^/mnt/([A-Za-z])/(.*)$", s)
+        if m:
+            s = m.group(1).upper() + ":/" + m.group(2)
+    else:
+        m = re.match(r"^([A-Za-z]):/(.*)$", s)
+        if m:
+            s = "/mnt/%s/%s" % (m.group(1).lower(), m.group(2))
+    return os.path.abspath(s)
+
+
 def root_allowed(worktrees_root) -> bool:
     """池根必须在 `DEV_WORKTREE_ROOTS` 白名单内（**堵** `--root /tmp/evil` 把 worktree 建到
     莫名其妙地方的入口）。排障逃生：`GK_POOL_ALLOW_ANY_ROOT=1`（只给测试/人工，不给 agent）。"""
@@ -70,8 +101,8 @@ def root_allowed(worktrees_root) -> bool:
         from gk_state_route import DEV_WORKTREE_ROOTS   # 延迟导入：不拖慢热路径启动
     except Exception:  # noqa: BLE001
         return False
-    r = _pnorm(os.path.abspath(str(worktrees_root))).lower()
-    return any(r == _pnorm(x).lower() or r.startswith(_pnorm(x).lower() + "/")
+    r = _key(_abs_host(worktrees_root))
+    return any(r == _key(_abs_host(x)) or r.startswith(_key(_abs_host(x)) + "/")
                for x in DEV_WORKTREE_ROOTS)
 
 
@@ -95,10 +126,10 @@ def _ts() -> str:
 def pool_dir(main_repo, worktrees_root) -> Path:
     """池根：`<worktrees_root>/_pool/<repo-name>`（**不在** repo 子树内 ⟹ 不被孤儿扫描当残留）。
 
-    `main_repo` **先绝对化**：`--repo .` 这类相对形态会让 `Path(".").name` 变成 `""`/`.`，
-    池根退化成 `<root>/_pool`（实测 size=0 空转）。
+    `main_repo` / `worktrees_root` 先经 `_abs_host` 归一（2026-12-22：Windows 形态
+    `C:/...` 与 WSL 形态 `/mnt/c/...` 必须算出同一池根，否则 status/acquire 会指向别处）。
     """
-    return Path(worktrees_root) / POOL_DIRNAME / Path(os.path.abspath(str(main_repo))).name
+    return Path(_abs_host(worktrees_root)) / POOL_DIRNAME / Path(_abs_host(main_repo)).name
 
 
 def _slot_path(pd: Path, i: int) -> Path:
@@ -315,6 +346,44 @@ def _lease_state(pd: Path, i: int) -> dict:
     return {"slot": i, "claimed": claimed, "expired": expired, "lease": lease}
 
 
+# 2026-12-22：池槽租约判据（单一来源，供 hook Gate 2 / route-check 消费）。
+# 旧指针若指向 free/orphan 槽或租约过期槽，alive=False ⟹ 拒绝静默复用（TTL 兜底）。
+def pool_slot_info(worktree) -> dict | None:
+    """若 worktree 是池槽（.../_pool/<repo>/slot-N），返回租约状态；否则 None。"""
+    p = _abs_host(worktree)
+    m = re.match(r"^(.*)/_pool/([^/]+)/slot-(\d+)$", p)
+    if not m:
+        return None
+    pd = Path(m.group(1)) / "_pool" / m.group(2)
+    i = int(m.group(3))
+    st = _lease_state(pd, i)
+    lease = st.get("lease") or {}
+    try:
+        exp = float(lease.get("ts_epoch") or 0) + float(lease.get("ttl_s") or 0)
+    except (TypeError, ValueError):
+        exp = 0.0
+    sid = str(lease.get("sid") or "").strip()
+    alive = bool(st["claimed"] and not st["expired"] and sid)
+    return {"pool": str(pd), "slot": i, "claimed": st["claimed"],
+            "expired": st["expired"], "alive": alive, "sid": sid,
+            "lease": lease, "expires_at": exp}
+
+
+def _slot_probe(sp: Path) -> dict:
+    """槽位**实测**态（2026-12-03）：当前分支 + 是否有未提交改动。
+
+    病象：`status` 此前只读租约自述（`clean: true`）⟹ 会话绕过 acquire 直接在槽里干活时，
+    池仍报 `free`，下一任 acquire 会把它当干净槽清理（未提交工作消失）。
+    """
+    br = _git(sp, "rev-parse", "--abbrev-ref", "HEAD")
+    st = _git(sp, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+    dirty = None
+    if st.returncode == 0:
+        dirty = bool([t for t in (st.stdout or "").split("\0") if t])
+    return {"current_branch": (br.stdout or "").strip() if br.returncode == 0 else "",
+            "dirty": dirty}
+
+
 def status(main_repo, worktrees_root) -> dict:
     pd = pool_dir(main_repo, worktrees_root)
     slots = []
@@ -325,19 +394,32 @@ def status(main_repo, worktrees_root) -> dict:
             except (IndexError, ValueError):
                 continue
             st = _lease_state(pd, i)
-            slots.append({"slot": i, "path": st["lease"].get("path", str(_slot_path(pd, i))),
-                          "branch": st["lease"].get("branch", "gk-pool/%d" % i),
-                          "state": "leased" if st["claimed"] else "free",
-                          "sid": st["lease"].get("sid", ""),
-                          "ts": st["lease"].get("ts", ""),
-                          "expired": st["expired"]})
+            item = {"slot": i, "path": st["lease"].get("path", str(_slot_path(pd, i))),
+                    "branch": st["lease"].get("branch", "gk-pool/%d" % i),
+                    "state": "leased" if st["claimed"] else "free",
+                    "sid": st["lease"].get("sid", ""),
+                    "ts": st["lease"].get("ts", ""),
+                    "expired": st["expired"]}
+            item.update(_slot_probe(_slot_path(pd, i)))
+            item["orphan"] = item["state"] == "free" and item.get("dirty") is True
+            slots.append(item)
     leased = sum(1 for s in slots if s["state"] == "leased")
+    orphans = [s["slot"] for s in slots if s.get("orphan")]
+    free_clean = sum(1 for s in slots if s["state"] == "free" and not s.get("orphan"))
     # `full` 只表示「全部槽都被占」；池未建（size=0）**不是满**（那是 NO_POOL，另一码事）。
     full = bool(slots) and leased >= len(slots)
     expired = [s["slot"] for s in slots if s.get("expired")]
-    out = {"ok": True, "pool": str(pd), "size": len(slots), "leased": leased,
-           "free": len(slots) - leased, "full": full, "slots": slots,
+    # 2026-12-22（假绿修复）：`free` 只计**可派发的干净空闲槽**；脏孤儿单独计数且
+    # `healthy=False`（此前 `free = size - leased` 把 orphan 算进 free，ok:true 掩盖污染）。
+    out = {"ok": True, "healthy": not orphans and not expired, "pool": str(pd),
+           "size": len(slots), "leased": leased, "free": free_clean,
+           "free_orphan": len(orphans), "full": full, "slots": slots,
+           "orphan": orphans, "expired": expired,
            "note": GUIDE_STATUS + ("｜" + GUIDE_FULL if full else "")}
+    if orphans and not out.get("next"):
+        out["next"] = ("脏孤儿槽 %s 未租用却有未提交改动：先查来源（apply-worktree --pool-status），"
+                       "不要直接 acquire（会归档并清回基线）；确认无主后 --pool-sweep"
+                       % ",".join(str(x) for x in orphans))
     if full:
         # 满时给**可执行**降级路径（禁让 agent 自己拼命令）：有 expired 槽 ⟹ sweep 立即可收；
         # 无 expired ⟹ 只能等归还或扩容。
@@ -403,8 +485,13 @@ def rate_guard(pd: Path, sid: str, now: float | None = None) -> dict:
 
 
 def acquire(main_repo, worktrees_root, sid: str, branch: str,
-            baseline: str = "HEAD", ttl_s: int = DEFAULT_TTL_S) -> dict:
-    """抢一个热槽并交付（**热路径**：只做 refs 切换，不物化文件）。"""
+            baseline: str = "HEAD", ttl_s: int = DEFAULT_TTL_S,
+            auto_sweep: bool = False) -> dict:
+    """抢一个热槽并交付（**热路径**：只做 refs 切换，不物化文件）。
+
+    auto_sweep=True（2026-12-22：TTL 兜底自动回收）分配前先回收过期租约；
+    默认 False 保持旧契约（测试/显式调用可分开观测）。
+    """
     sid = str(sid or "").strip()
     branch = str(branch or "").strip()
     # 归属靠租约 sid；空 sid = 无主槽（任何人可写）⟹ 直接拒
@@ -419,6 +506,8 @@ def acquire(main_repo, worktrees_root, sid: str, branch: str,
         return {"ok": False, "error": "NO_POOL", "pool": str(pd),
                 "note": "池未建 ⟹ 派发会回落冷建（物化全量文件，drvfs 实测 ~34s）",
                 "next": "bash gatekeeper-cli.sh apply-worktree --pool-ensure"}   # 一次性，之后 ms 级
+    if auto_sweep:
+        sweep(main_repo, worktrees_root, baseline=baseline)
     try:
         ttl_s = int(os.environ.get("GK_POOL_TTL_S", ttl_s) or ttl_s)
     except (TypeError, ValueError):
@@ -459,11 +548,27 @@ def acquire(main_repo, worktrees_root, sid: str, branch: str,
         cp = _claim_path(pd, i)
         try:
             fd = os.open(str(cp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            os.close(fd)
         except FileExistsError:
             st = _lease_state(pd, i)
-            tried.append({"slot": i, "state": "busy", "expired": st["expired"]})
-            continue
-        os.close(fd)
+            lease = st.get("lease") or {}
+            # ①（2026-12-23）：**同 sid 的过期租约 ⟹ 就地续用**（收回落空的 claim 后走正常
+            #   热路径：切到请求分支 / 脏槽先归档 / 重写租约）。原实现把过期槽一律当 busy
+            #   ⟹ 长会话到 TTL 点既不能续用原槽（SID_ALREADY_LEASED 只在"新鲜"时触发），
+            #   又会去抢新槽，旧槽成孤儿而 `state.worktree` 仍指旧槽 ⟹ hook 解析不到存活
+            #   租约（实测 21:50 被拦，真因是自身过期而非他人抢槽）。
+            #   边界：他人过期槽**不**续用（仍按 busy 跳过，交 TTL 回收/hook 报 POOL_LEASE_EXPIRED）。
+            if st["expired"] and str(lease.get("sid") or "") == sid:
+                try:
+                    cp.unlink()
+                    fd = os.open(str(cp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                    os.close(fd)
+                except (OSError, FileExistsError):
+                    tried.append({"slot": i, "state": "busy", "expired": True})
+                    continue
+            else:
+                tried.append({"slot": i, "state": "busy", "expired": st["expired"]})
+                continue
         sp = _slot_path(pd, i)
         pool_branch = "gk-pool/%d" % i
         prev_uses = int((_read_json(_lease_path(pd, i), {}) or {}).get("uses", 0))
@@ -471,7 +576,19 @@ def acquire(main_repo, worktrees_root, sid: str, branch: str,
         # 任一前置不满足（脏槽 / 分支已存在 / 非标准 gitdir）⟹ 慢路径：**先清回基线**再切
         #   （E6：脏槽不得交付；`git checkout -B` 能"带脏"成功，故不能只靠它失败兜底）。
         switched = _fast_switch(sp, main_repo, branch, baseline)
+        arc = {"ok": True, "archived": False}
         if not switched:
+            # 2026-12-03（数据丢失面）：脏槽清理 = `reset --hard` + `clean -ffd` ⟹ 与
+            #   release/sweep 同一不变量：**先归档，归档失败即拒清**（否则下一个会话会静默
+            #   销毁上一会话留在槽里的未提交工作）。
+            arc = _archive_slot(sp, pd, i)
+            if not arc.get("ok"):
+                try:
+                    cp.unlink()
+                except OSError:
+                    pass
+                return {"ok": False, "error": "ARCHIVE_FAILED", "slot": i,
+                        "detail": arc.get("detail")}
             chk = _clean_slot(main_repo, sp, pool_branch, baseline)
             hand = None
             if chk["ok"]:
@@ -496,6 +613,7 @@ def acquire(main_repo, worktrees_root, sid: str, branch: str,
         })
         return {"ok": True, "slot": i, "worktree": str(sp), "branch": branch,
                 "pool_branch": pool_branch, "reused": prev_uses > 0, "ttl_s": ttl_s,
+                "archived": arc if arc.get("archived") else None,
                 "note": GUIDE_NOTE, "next": GUIDE_NEXT}
     _exp = [t["slot"] for t in tried if t.get("expired")]
     return {"ok": False, "error": "POOL_EXHAUSTED", "pool": str(pd), "slots": tried,
@@ -510,14 +628,15 @@ def acquire(main_repo, worktrees_root, sid: str, branch: str,
 def release(main_repo, worktrees_root, worktree, baseline: str = "HEAD") -> dict:
     """归还槽位：清回基线 + 切回池分支 + 释放 claim（下一个会话拿到的是干净树）。"""
     pd = pool_dir(main_repo, worktrees_root)
-    target = os.path.abspath(str(worktree))
+    target_key = _key(worktree)
     for lp in sorted(pd.glob("slot-*.lease.json")):
         try:
             i = int(lp.name.split(".")[0].split("-")[1])
         except (IndexError, ValueError):
             continue
         sp = _slot_path(pd, i)
-        if os.path.abspath(str(sp)) != target:
+        # 2026-12-22：跨形态（C:\... vs /mnt/c/...）比较用 _key，避免合法 release 被 NOT_A_SLOT。
+        if _key(sp) != target_key:
             continue
         pool_branch = "gk-pool/%d" % i
         prev = _read_json(lp, {}) or {}
@@ -581,12 +700,18 @@ def _archive_slot(sp: Path, pd: Path, i: int) -> dict:
     return {"ok": True, "archived": True, "dir": str(out), "untracked": copied}
 
 
-def sweep(main_repo, worktrees_root, baseline: str = "HEAD", archive: bool = True) -> dict:
-    """TTL 自动回收：`ts+ttl_s < now` 的 claim 一律收回（清理 → 归池）。"""
+def sweep(main_repo, worktrees_root, baseline: str = "HEAD", archive: bool = True,
+          apply: bool = True) -> dict:
+    """TTL 自动回收：`ts+ttl_s < now` 的 claim 一律收回（清理 → 归池）。
+
+    2026-12-23（对账 F-A）：`apply=False` = **零写**，只把过期槽列进 `would_reclaim`。
+    此前无此开关 ⟹ `apply-worktree --reclaim --dry-run` 仍会归档并回收他人租约
+    （实测 slot-0 被归档到 archive/slot-0-20261222T153252Z）。"""
     pd = pool_dir(main_repo, worktrees_root)
-    reclaimed, kept, failed, archived = [], [], [], []
+    reclaimed, kept, failed, archived, would = [], [], [], [], []
     if not pd.is_dir():
-        return {"ok": True, "reclaimed": 0, "kept": 0, "failed": 0, "archived": []}
+        return {"ok": True, "reclaimed": 0, "kept": 0, "failed": 0, "archived": [],
+                "would_reclaim": [], "applied": bool(apply)}
     for lp in sorted(pd.glob("slot-*.lease.json")):
         try:
             i = int(lp.name.split(".")[0].split("-")[1])
@@ -597,6 +722,9 @@ def sweep(main_repo, worktrees_root, baseline: str = "HEAD", archive: bool = Tru
             continue
         if not st["expired"]:
             kept.append(i)
+            continue
+        if not apply:
+            would.append(i)
             continue
         sp = _slot_path(pd, i)
         pool_branch = "gk-pool/%d" % i
@@ -626,6 +754,7 @@ def sweep(main_repo, worktrees_root, baseline: str = "HEAD", archive: bool = Tru
         reclaimed.append(i)
     return {"ok": not failed, "reclaimed": len(reclaimed), "kept": len(kept),
             "failed": len(failed), "archived": archived,
+            "would_reclaim": would, "applied": bool(apply),
             "slots": {"reclaimed": reclaimed, "kept": kept, "failed": failed}}
 
 
@@ -654,6 +783,17 @@ def main(argv=None) -> int:
         print(json.dumps({"ok": False, "error": "ROOT_NOT_ALLOWED", "root": str(ns.root),
                           "note": "池根必须在 DEV_WORKTREE_ROOTS 白名单内（单源 = gk_state_route）",
                           "next": "用 bash gatekeeper-cli.sh apply-worktree --pool-*（根由 route-root 给出）"},
+                         ensure_ascii=False))
+        return 2
+    # 2026-12-22（实测误用）：`--root` 传成**池目录**（…/_pool/<repo>）⟹ `pool_dir()` 再拼一层
+    #   `_pool/<repo>` ⟹ ensure/acquire/release 全对着不存在的池工作（实测 `release` 报 NOT_A_SLOT）。
+    #   此处前置拒绝并给可执行引导（禁让调用方自己猜根）。
+    _root_p = Path(_abs_host(ns.root))
+    if _root_p.name == Path(_abs_host(ns.repo)).name and _root_p.parent.name == POOL_DIRNAME:
+        print(json.dumps({"ok": False, "error": "ROOT_IS_POOL_DIR", "root": str(ns.root),
+                          "note": "`--root` 是池目录（…/_pool/<repo>）；须传 worktrees 根（其父目录）",
+                          "next": "去掉末段 _pool/<repo>：--root <worktrees 根>（或走 "
+                                  "bash gatekeeper-cli.sh apply-worktree --pool-*）"},
                          ensure_ascii=False))
         return 2
     if ns.cmd == "ensure":

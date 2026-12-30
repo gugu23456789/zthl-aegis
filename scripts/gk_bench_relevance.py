@@ -204,9 +204,9 @@ def _load_subword():
             tok = Tokenizer.from_file(st["path"])
             return lambda s: [f"t{i}" for i in tok.encode(str(s)).ids]
         if st.get("backend") == "tiktoken":
-            import tiktoken
-            enc = tiktoken.get_encoding("cl100k_base")
-            return lambda s: [f"t{i}" for i in enc.encode(str(s))]
+            enc = T.load_tiktoken_encoding()
+            if enc is not None:
+                return lambda s: [f"t{i}" for i in enc.encode(str(s))]
     except Exception:  # noqa: BLE001
         return None
     return None

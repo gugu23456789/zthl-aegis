@@ -72,6 +72,7 @@ __pycache__/
 references/ecc-audit-*.md
 docs/plan-backup/
 .gatekeeper.state*
+_mail/
 .gatekeeper.pipeline-archive*
 .gatekeeper.history-archive*
 .gatekeeper.hslsn*
@@ -155,8 +156,7 @@ scripts/_papers.local
 # 不是仓库资产 ⟹ 不入库（历史误入库的两份已 `git rm --cached`，文件保留在工作树）。
 moa-chain-*.html
 
-# 2026-11-01（跨平台批次 · 临时产物不入库）：单次诊断/修正用点脚本（`.` 前缀 = 临时）
-# 与 pytest 临时目录。trae 清单第 6 条。
+# 2026-11-01（跨平台批次 · 临时产物不入库）：单次诊断/修正用点脚本（`.` 前缀 = 临时）# 与 pytest 临时目录。trae 清单第 6 条。
 .extract_content.py
 .extract_rec.py
 .fix_sidecar.py
@@ -166,3 +166,20 @@ _env_chan.py
 .pytest-tmp/
 # 红队本地授权范围（本机私有，不入库/不导出；模板见 references/red-scope.example.json）
 references/red-scope.json
+
+# 2026-12-26：bench 六套报告是**运行期产物**（每次采集重写，含本机路径/时间戳；版本基线已由
+# `references/bench-baseline.json` 承载，CI 侧另存 artifact）⟹ 摊平层的报告不入库。
+# 历史批次（dist/bench/2026*/ 子目录）是既有证据面，保持跟踪不动 —— 加 ignore 不影响已跟踪文件。
+dist/bench/*.json
+dist/bench/*.md
+
+# 2026-12-27（P7 / S2c）：SDK 调用审计 sidecar = 运行期产物（与 edit-log 同族）⟹ 不入库。
+# 命名 `<state>.sdk-log.jsonl` / `<state>.sdk-log-archive.jsonl` / `<state>.sdk-log.lock`；
+# 含 examples 夹具旁挂（quickstart_state.json.sdk-log.jsonl）。
+*.sdk-log.jsonl
+*.sdk-log-archive.jsonl
+*.sdk-log.lock
+
+# 2026-12-27（S7 接线）：真实 MCP 声明清单是**本机运行期配置**（含本机路径/脚本 sha512），
+# 模板 = mcp_manifest.example.json（入库）；真实清单另存 mcp_manifest.json，不入库。
+mcp_manifest.json

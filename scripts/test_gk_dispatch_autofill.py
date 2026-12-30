@@ -354,8 +354,11 @@ def test_dispatch_creates_worktree_local_state():
     seg = _code_fix_seg()
     assert "_wt_state" in seg, (
         "`cmd_apply_worktree` 未为 coder 建 worktree 本地 state ⟹ 门禁面与落刀面仍异源")
-    assert 'set-top "$_wt_state" worktree' in seg, (
-        "本地 state 未把 `worktree` 指向该 agent worktree")
+    # 2026-12-23（ECC-CB6714E69884）：worktree+branch 由**单事务原子绑定**写入
+    #   （原两次 `set-top` 在并发下会落成混合对），断言随实现形态更新，意图不变：
+    #   本地 state 的 `worktree` 必须指向该 agent 的树。
+    assert 'set-binding "$_wt_state" "$_wt"' in seg, (
+        "本地 state 未把 `worktree` 指向该 agent worktree（应为原子绑定 set-binding）")
 
 
 def test_next_string_uses_worktree_local_state():

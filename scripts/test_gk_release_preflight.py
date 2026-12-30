@@ -270,13 +270,23 @@ def test_run_all_warn_does_not_fail(monkeypatch):
              "doc_align_check", "list_registry_check", "package_integrity_check",
              "ci_security_lint_check", "release_assets", "workflow_paths", "repo_index_check",
              "vendor_artifact", "release_notes_check", "bench_baseline_check",
-             "bench_regression", "mechanism_docs_check")
+             "bench_regression", "mechanism_docs_check",
+             "comment_integrity_check", "commit_message_check", "paper_facts_check")
     for n in names:
         monkeypatch.setattr(PF, n, lambda *a, **k: {"id": "x", "status": "PASS"})
     monkeypatch.setattr(PF, "ci_security_lint_check", lambda: {"id": "ci", "status": "WARN"})
     assert PF.run_all("")["ok"] is True
     monkeypatch.setattr(PF, "ci_security_lint_check", lambda: {"id": "ci", "status": "FAIL"})
     assert PF.run_all("")["ok"] is False
+
+
+def test_commit_subject_rules():
+    """commit 注释判据：合规通过；缺类型/占位符/过长 必拒（2026-12-29 新增预检项）。"""
+    assert PF.commit_subject_issues("feat(sdk): add evidence lookup") == []
+    assert PF.commit_subject_issues("docs(selfdoc)+fix(export): 自述刷新") == []
+    assert PF.commit_subject_issues("merge: feat/x → master（合并前置闸 R0.24）") == []
+    for bad in ("改了点东西", "fix: WIP something", "fixup! fix: x", "feat: " + "x" * 150):
+        assert PF.commit_subject_issues(bad), bad
 
 
 def test_release_notes_skip_without_version():
@@ -331,3 +341,169 @@ def test_real_tree_new_gates_pass():
     assert PF.list_registry_check()["status"] == "PASS"
     assert PF.package_integrity_check()["status"] == "PASS"
     assert PF.ci_security_lint_check()["status"] == "PASS"
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_public_copy(monkeypatch):
+    """默认把「公开工作副本」显式关掉：本机存在 zthl-aegis-public 时，历史里可能有
+    待重写的旧提交 ⟹ public_history 会红，与本文件要验的 19 项无关。专门测公开面的臂
+    自己 setenv 覆盖。"""
+    monkeypatch.setenv("GK_PUBLIC_DIR", "-")
+
+
+class TestPublicSurfaceGates:
+    """public_history / public_head_match 的 SKIP 与 FAIL 分支（2026-12-30 事故复盘）。"""
+
+    def test_history_skips_without_public_copy(self, monkeypatch):
+        import gk_release_preflight as P
+        monkeypatch.setenv("GK_PUBLIC_DIR", "-")
+        r = P.public_history_check()
+        assert r["status"] == "SKIP" and "无公开工作副本" in r["detail"]
+
+    def test_head_match_skips_in_private_tree(self):
+        import gk_release_preflight as P
+        r = P.public_head_match_check()
+        assert r["status"] == "SKIP"
+        assert "私仓" in r["detail"] or "无公开工作副本" in r["detail"]
+
+    def test_head_match_fails_on_drift(self, monkeypatch, tmp_path):
+        import gk_release_preflight as P
+        pub = tmp_path / "pub"
+        (pub / ".git").mkdir(parents=True)
+        (pub / "a.txt").write_text("1", encoding="utf-8")
+        tree = tmp_path / "exp"
+        tree.mkdir()
+        (tree / "a.txt").write_text("2", encoding="utf-8")
+        monkeypatch.setattr(P, "ROOT", tree)
+        monkeypatch.setenv("GK_PUBLIC_DIR", str(pub))
+        r = P.public_head_match_check()
+        assert r["status"] == "FAIL" and "内容不同 1" in r["detail"]
+
+
+class TestCommentBaselineRatchet:
+    """注释完整性**棘轮**（2026-12-30）：冻结存量、只对新增缺口判红；基线缺失 = 零豁免。
+
+    动机：公开仓是孤儿快照/整体导入形态 ⟹ 「最近 20 提交」把 v0.10–v1.0 全部既有文件判成新增
+    （200+ 条误报）。棘轮只冻结**存量**；占位符/冲突标记/路径引用不参与冻结，任何时候都判红。
+    """
+
+    @staticmethod
+    def _point_root(monkeypatch, tmp_path, body=None):
+        """把 PF.ROOT 指向临时树（基线文件按需落盘）。"""
+        (tmp_path / "references").mkdir(parents=True, exist_ok=True)
+        if body is not None:
+            (tmp_path / "references" / "comment-integrity-baseline.json").write_text(
+                body, encoding="utf-8")
+        monkeypatch.setattr(PF, "ROOT", tmp_path)
+        return tmp_path
+
+    def test_absent_baseline_means_zero_exemption(self, tmp_path, monkeypatch):
+        """基线缺失 ⟹ 空集：不能因为「没有基线文件」就整批豁免。"""
+        self._point_root(monkeypatch, tmp_path)
+        assert PF._comment_baseline() == set()
+
+    def test_malformed_baseline_is_empty(self, tmp_path, monkeypatch):
+        """坏 JSON ⟹ 空集（fail-closed，不静默放过）。"""
+        self._point_root(monkeypatch, tmp_path, "{not-json")
+        assert PF._comment_baseline() == set()
+
+    def test_frozen_keys_are_trimmed_and_empty_dropped(self, tmp_path, monkeypatch):
+        self._point_root(monkeypatch, tmp_path, json.dumps(
+            {"schema": "gk-comment-integrity-baseline/1",
+             "frozen": ["scripts/a.py:main", "  scripts/b.py:Thing  ", ""]}))
+        assert PF._comment_baseline() == {"scripts/a.py:main", "scripts/b.py:Thing"}
+
+
+class TestReleaseTriangulation:
+    """release_triangulation 三臂（F4，ECC-0B2BF0AC8468）：一致 PASS / 篡改公开 tag FAIL / 缺面 SKIP。"""
+
+    @staticmethod
+    def _root(monkeypatch, tmp_path, archive=None, zip_bytes=None):
+        (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "references").mkdir(parents=True, exist_ok=True)
+        if archive is not None:
+            (tmp_path / "references" / "archive.json").write_text(
+                json.dumps(archive, ensure_ascii=False), encoding="utf-8")
+        if zip_bytes is not None:
+            (tmp_path / "dist").mkdir(parents=True, exist_ok=True)
+            (tmp_path / "dist" / "zthl-aegis-v9.9.9.zip").write_bytes(zip_bytes)
+        monkeypatch.setattr(PF, "ROOT", tmp_path)
+        return tmp_path
+
+    @staticmethod
+    def _wire(monkeypatch, tmp_path, priv="a" * 40, src=None, want="b" * 64, got=None):
+        pub = tmp_path / "pub"
+        (pub / ".git").mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("GK_PUBLIC_DIR", str(pub))
+        monkeypatch.setattr(PF, "_priv_tag_commit", lambda _t: priv)
+        man = {"schema": "gk-oss-export-manifest/1",
+               "source_commit": src if src is not None else priv,
+               "tree_sha256": want}
+
+        def _pg(_pub, *args, **_kw):
+            if args and args[0] == "show":
+                return 0, json.dumps(man)
+            return 0, "c" * 40
+
+        monkeypatch.setattr(PF, "_pub_git", _pg)
+        monkeypatch.setattr(PF, "_public_tree_digest",
+                            lambda _p, _r: (want if got is None else got, ""))
+
+    def test_skip_without_version(self):
+        r = PF.release_triangulation_check("")
+        assert r["status"] == "SKIP" and "version" in r["detail"], r
+
+    def test_skip_in_public_export_tree(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(PF, "ROOT", tmp_path)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "SKIP" and "导出树" in r["detail"], r
+
+    def test_pass_when_three_faces_agree(self, tmp_path, monkeypatch):
+        import hashlib
+        zb = b"fake zip bytes"
+        sha = hashlib.sha256(zb).hexdigest()
+        self._root(monkeypatch, tmp_path, zip_bytes=zb,
+                   archive={"zenodo_record": "123456",
+                            "zenodo_zip_sha256": sha})
+        self._wire(monkeypatch, tmp_path)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "PASS", r
+        assert "三面一致" in r["detail"] and "123456" in r["detail"], r
+
+    def test_fail_when_public_tag_tampered(self, tmp_path, monkeypatch):
+        """篡改公开 tag：树指纹与导出清单不符 ⟹ FAIL。"""
+        import hashlib
+        zb = b"fake zip bytes"
+        self._root(monkeypatch, tmp_path, zip_bytes=zb,
+                   archive={"zenodo_record": "123456",
+                            "zenodo_zip_sha256": hashlib.sha256(zb).hexdigest()})
+        self._wire(monkeypatch, tmp_path, got="f" * 64)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "FAIL" and "树指纹" in r["detail"], r
+
+    def test_fail_when_source_commit_mismatch(self, tmp_path, monkeypatch):
+        """私仓 tag 前进后未重新导出 ⟹ 清单 source_commit 与 tag 不符 ⟹ FAIL。"""
+        self._root(monkeypatch, tmp_path)
+        self._wire(monkeypatch, tmp_path, src="d" * 40)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "FAIL" and "source_commit" in r["detail"], r
+
+    def test_fail_when_dist_zip_sha_mismatch(self, tmp_path, monkeypatch):
+        """dist zip 与 archive.json 记录的 sha256 不一致 ⟹ FAIL。"""
+        self._root(monkeypatch, tmp_path, zip_bytes=b"other bytes",
+                   archive={"zenodo_record": "123456",
+                            "zenodo_zip_sha256": "0" * 64})
+        self._wire(monkeypatch, tmp_path)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "FAIL" and "dist zip sha256" in r["detail"], r
+
+    def test_skip_names_missing_face(self, tmp_path, monkeypatch):
+        """缺 Zenodo 面（archive.json 未记 zip sha256）⟹ SKIP 且 detail 写明缺哪面。"""
+        self._root(monkeypatch, tmp_path, archive={"zenodo_record": "123456"})
+        self._wire(monkeypatch, tmp_path)
+        r = PF.release_triangulation_check("v9.9.9")
+        assert r["status"] == "SKIP", r
+        assert "zenodo_zip_sha256" in r["detail"], r

@@ -91,6 +91,45 @@ def test_sim_asymmetry_warns_not_blocks(tmp_path, monkeypatch):
     BLOCK（假阳性，真仓曾误拦一次）。判据改为双向复算：只有两向都冲突才算真冲突。
     """
     repo = _repo(tmp_path)
+    base = "".join("l%d\n" % i for i in range(1, 21))   # 20 行：首尾改动隔开，反向可合
+    (repo / "a.txt").write_text(base, encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-m", "base")
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "a.txt").write_text("FEAT1\n" + "\n".join("l%d" % i for i in range(2, 21)) + "\n",
+                                encoding="utf-8")
+    _git(repo, "commit", "-am", "feat edit")
+    _git(repo, "checkout", "master")
+    (repo / "a.txt").write_text("\n".join("l%d" % i for i in range(1, 20)) + "\nMASTER20\n",
+                                encoding="utf-8")
+    _git(repo, "commit", "-am", "master edit")
+
+    real, real_git = G._simulate_merge, G._git
+
+    class _OldGit:
+        returncode, stdout, stderr = 129, "", ""
+
+    def fake_git(repo2, *args, **kw):
+        # 强制走 git<2.38 回退分支：本机 git 支持 merge-tree 时不会触发双向复算。
+        if args[:2] == ("merge-tree", "--write-tree"):
+            return _OldGit()
+        return real_git(repo2, *args, **kw)
+
+    def fake(r, b, ours, theirs, p):
+        if p == "a.txt" and ours == "master":
+            return "conflict\n", True      # 仅 master 方向假阳性
+        return real(r, b, ours, theirs, p)
+
+    monkeypatch.setattr(G, "_git", fake_git)
+    monkeypatch.setattr(G, "_simulate_merge", fake)
+    out = G.check(str(repo), "feat", "master")
+    assert out["ok"] and out["decision"] == "WARN", out["reasons"]
+    assert any(x["code"] == "MERGE_SIM_ASYMMETRY" for x in out["reasons"]), out["reasons"]
+
+
+def test_sim_both_directions_conflict_blocks(tmp_path, monkeypatch):
+    """回退分支（P1）：两向 `merge-file` 都冲突 ⟹ BLOCK（真冲突，不降 WARN）。"""
+    repo = _repo(tmp_path)
     (repo / "a.txt").write_text("l1\nl2\nl3\nl4\nl5\n", encoding="utf-8")
     _git(repo, "add", "a.txt")
     _git(repo, "commit", "-m", "base")
@@ -98,20 +137,29 @@ def test_sim_asymmetry_warns_not_blocks(tmp_path, monkeypatch):
     (repo / "a.txt").write_text("FEAT1\nl2\nl3\nl4\nl5\n", encoding="utf-8")
     _git(repo, "commit", "-am", "feat edit")
     _git(repo, "checkout", "master")
-    (repo / "a.txt").write_text("l1\nl2\nl3\nl4\nMASTER5\n", encoding="utf-8")
+    (repo / "a.txt").write_text("MASTER1\nl2\nl3\nl4\nl5\n", encoding="utf-8")
     _git(repo, "commit", "-am", "master edit")
 
-    real = G._simulate_merge
+    class _OldGit:
+        returncode, stdout, stderr = 129, "", ""
 
-    def fake(r, b, ours, theirs, p):
-        if p == "a.txt" and ours == "master":
-            return "conflict\n", True      # 仅 master 方向假阳性
-        return real(r, b, ours, theirs, p)
+    real_git, real_sim = G._git, G._simulate_merge
 
-    monkeypatch.setattr(G, "_simulate_merge", fake)
+    def fake_git(repo2, *args, **kw):
+        if args[:2] == ("merge-tree", "--write-tree"):
+            return _OldGit()
+        return real_git(repo2, *args, **kw)
+
+    def fake_sim(r, b, ours, theirs, p):
+        if p == "a.txt":
+            return "conflict\n", True
+        return real_sim(r, b, ours, theirs, p)
+
+    monkeypatch.setattr(G, "_git", fake_git)
+    monkeypatch.setattr(G, "_simulate_merge", fake_sim)
     out = G.check(str(repo), "feat", "master")
-    assert out["ok"] and out["decision"] == "WARN", out
-    assert any(x["code"] == "MERGE_SIM_ASYMMETRY" for x in out["reasons"]), out
+    assert out["decision"] == "BLOCK", out
+    assert any(x["code"] == "MERGE_CONFLICT" for x in out["reasons"]), out
 
 
 def test_merge_conflict_blocks(tmp_path):

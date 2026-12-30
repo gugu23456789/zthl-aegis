@@ -74,13 +74,15 @@ STEP_WARN_PER_NODE = 200
 #   kill switch `GK_EDIT_LOG_N`（窗口）/ `GK_EDIT_LOG_K`（阈值）/ `GK_EDIT_LOG=0`（整体关）。
 EDIT_SPAM_WINDOW = 50
 EDIT_SPAM_K = 3
-# 单文件硬上限（REV-23；owner 2026-10-23 裁定 A + N=**10**）：同 path 自**最近一次 verify** 以来的
-#   编辑数 ≥ N ⟹ 门禁**BLOCK**（不是加价）。病象：计费按「唯一改动文件」去重 ⟹ 反复改同一文件
-#   只把 `cost` 抬到 2（T4′），**没有上限**；而「改崩」最典型的形态恰恰是同文件反复落刀。
-#   取值依据（本机实测 edit 分布）：per-file `p90=8 / p99=29 / max=71` ⟹ 10 落在 p90 与 p99 之间，
-#   挡得住 thrash 尾巴、不误伤常规迭代（6–8 会拦到正常改法）。
+# 单文件硬上限（REV-23；owner 2026-10-23 裁定 A；N=**16**，2026-12-27 owner 裁定由 10 调至 16）：
+#   同 path 自**最近一次 verify** 以来的编辑数 ≥ N ⟹ 门禁**BLOCK**（不是加价）。病象：计费按
+#   「唯一改动文件」去重 ⟹ 反复改同一文件只把 `cost` 抬到 2（T4′），**没有上限**；而「改崩」最
+#   典型的形态恰恰是同文件反复落刀。
+#   取值依据（本机实测 edit 分布）：per-file `p90=8 / p99=29 / max=71` ⟹ 16 落在 p90 与 p99 之间
+#   （比原 10 更宽容：长文档/计划常需 >10 刀），仍挡得住 thrash 尾巴。
+#   ⚠ 两处默认值必须同步：本常量 + `gatekeeper-cli.sh` 的 `${GK_EDIT_FILE_CAP:-16}`（同一 N）。
 #   kill switch：`GK_EDIT_FILE_CAP=0` 关；`GK_EDIT_FILE_CAP=<n>` 覆盖 N。
-FILE_EDIT_CAP = 10
+FILE_EDIT_CAP = 16
 # K/N **标定**参数（§23.6-2；2026-10-08 finding `ECC-6A0F7E9F0F5C`）——取数器 `calibrate` 用：
 #   `EDIT_CALIB_PERCENTILE` = 取分布分位（默认 90 ⟹ 判罚最 thrash 的 10% 节点）；
 #   `EDIT_CALIB_MIN_NODES` = 最小样本（`(session,node)` 组数），不足则**不下结论**（禁少量外推）。
@@ -1212,6 +1214,20 @@ def _append_unlocked(state_file: str, source: str, reason: str = "", eb: dict = 
                     "session_remaining": _box.get("remaining"),
                     "cli_used": _box.get("cli_used", 0),
                     "cli_remaining": _box.get("cli_remaining")})
+    # 2026-12-28：`state-patch --set-nested` 改 edit_budget 叶时，补记本次改写的**生效值**
+    #   （CLI 经 env `GK_PATCH_RESULT` 传 gk_state_patch 的 JSON 结果，同 `GK_CHARGE_COST` 先例）。
+    #   独立字段 `value_path` / `value_from` / `value_to` —— **不**复用 `from_max`/`to_max`：
+    #   那两键是提额链判据（`_is_true_raise`），塞普通叶值会把 no-op 误判成提额。
+    _pr = os.environ.get("GK_PATCH_RESULT", "")
+    if _pr:
+        try:
+            _prd = json.loads(_pr)
+        except (TypeError, ValueError):
+            _prd = None
+        if isinstance(_prd, dict) and ("old_value" in _prd or "value" in _prd):
+            rec["value_path"] = str(_prd.get("path") or "")
+            rec["value_from"] = _prd.get("old_value")
+            rec["value_to"] = _prd.get("value")
     if cost is None:
         # 2026-10-23：区外差额记账通道（CLI `_budget_log_append charge` 以 env 传 cost）。
         try:

@@ -110,9 +110,16 @@ def scaffold_status(families_dir: str = "") -> dict:
 
 
 def _finding_text(finding: dict) -> str:
-    """族判定/落点预检共用的命中面（id/title/description/source）。"""
-    return " ".join(str((finding or {}).get(k) or "")
-                    for k in ("id", "title", "description", "source"))
+    """族判定/落点预检共用的命中面（id/title/description/source/root_key/facets）。
+
+    2026-12-27：补 `root_key`/`facets` —— plan-refinement MoA 的 P/L/M finding 靠
+    `root_key=plm:<P|L|M>:…` / `facet=carrier:<P|L|M>` 承载载体身份，旧命中面看不到它们
+    ⟹ 族永远无法按载体路由（`apply-worktree --code-fix` 报「无族命中」）。
+    """
+    f = finding or {}
+    parts = [str(f.get(k) or "") for k in ("id", "title", "description", "source", "root_key")]
+    parts += [str(x) for x in (f.get("facets") or [])]
+    return " ".join(parts)
 
 
 def _matched_keywords(fam: dict, text: str) -> list:
@@ -328,7 +335,11 @@ def resolve(finding_id: str, family_id: str = "", state_file: str = "",
         finding = {"id": finding_id}
     fid = family_id or classify(finding, families_dir)
     if not fid:
-        raise FamilyError("无族命中（各 match.any 全未命中；或**仅**命中泛词 `generic_tokens`）: " + finding_id)
+        avail = ", ".join(list_families(families_dir)) or "<无族>"
+        raise FamilyError(
+            "无族命中（各 match.any 全未命中；或**仅**命中泛词 `generic_tokens`）: " + finding_id
+            + " ⟹ 须先在 references/agent-families/F-*.json 登记一族（match.any 命中本 finding 的 "
+              "id/title/description/source/root_key/facets），再重跑 --code-fix。已有族：" + avail)
     fam = load_family(fid, families_dir)
     _check_anchor(fam, finding, finding_id, explicit=bool(family_id), have_state=bool(state_file))
     quota = int(fam.get("edit_quota") or 0)

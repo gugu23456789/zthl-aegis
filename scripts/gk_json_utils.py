@@ -651,6 +651,10 @@ TASK_PIPE_MAX_BYTES = STATE_SIZE_WALL * 5 // 100  # 131,072 = 128KB
 ECC_MAX_BYTES = TASK_PIPE_MAX_BYTES               # 131,072 = 128KB
 ECC_MAX_ENTRIES = 256
 ECC_MAX_OPEN = 96
+# 2026-12-23（③ 软裁剪）：主台账保留的 **closed 条数上限**。closed 是冷数据，堆在主档只会
+#   顶满 `ECC_MAX_BYTES`（实测 101 条 / 131,030 B = 99.97%），逼得溢出反过来挪 **open**
+#   （活跃工作集）——方向反了。超此值 ⟹ 最旧 closed 先归档到 finding 卫星片（union 仍可读）。
+ECC_KEEP_CLOSED = 20
 _ECC_WARN_RATIO = 0.8              # 单轴 used/cap 达此比例即 warn（先预警后撞墙）
 
 

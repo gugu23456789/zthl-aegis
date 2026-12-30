@@ -14,8 +14,16 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 import gk_threat as T  # noqa: E402  （红先：模块不存在 ⟹ ImportError）
+
+
+@pytest.fixture(autouse=True)
+def _threat_signing_key(monkeypatch):
+    """测试用专用 signing key（避免依赖/写入仓内 `.keys/threat_hmac.key`）。"""
+    monkeypatch.setenv("GK_THREAT_HMAC_KEY", "gk-test-key")
 
 
 def _sf(tmp_path) -> str:
@@ -46,6 +54,23 @@ def test_levels_and_zero_info_line(tmp_path, monkeypatch):
     # 零信息：可见行不得含任何可用于调整策略的内部面
     for leak in ("canary", "state", "worktree", "/tmp", "sid", "quarantin", "a"):
         assert leak not in c3["line"], (leak, c3["line"])
+
+
+def test_forged_unsigned_events_are_ignored(tmp_path, monkeypatch):
+    """有钥时无签名/坏签名行不计入（防伪造 3 行隔离任意 sid）。"""
+    _reset_env(monkeypatch)
+    sf = _sf(tmp_path)
+    T.record("victim", "canary_hit", state=sf)      # 真事件（带签）
+    p = T.ledger_path("victim", sf)
+    forged = "".join(json.dumps({"ts": time.time(), "sid": "victim",
+                                 "kind": "canary_hit", "detail": "forged"}) + "\n"
+                     for _ in range(3))
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(forged)
+    st = T.status("victim", state=sf)
+    assert st["count"] == 1, st
+    assert T.check("victim", state=sf)["denied"] is False
+    assert len(T.events_all(state=sf)) == 1
 
 
 def test_window_decay_is_read_side(tmp_path, monkeypatch):

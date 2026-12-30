@@ -80,6 +80,9 @@ def _env(tmp_path: Path, kill: str = "1", state_obj=None):
         "GK_ALLOW_STALE_BASELINE": "1",
         "SUBAGENT_DS_RETRY": "0", "GK_MIMO_DISABLED": "1",
         "GK_SANDBOX_SUBAGENT": "0", "SUAGENT_PYTHON": str(stub),
+        # 桩派发（桩只 echo STUB_CALLED）不得把报告写进**真仓** docs/analysis/subagent：
+        # 那是 doc-align `subagent_unlogged` 的对账面，残留即 FAIL（实测 12 份）。
+        "GK_SUBAGENT_REPORT_DIR": str(tmp_path / "subagent-reports"),
         "GK_GX_DIR": str(nogx), "GK_GX_TIMEOUT": "2", "GK_GX_STATUS_TIMEOUT": "2",
         "GK_ILLEGAL_ALARM_LOG": str(alarm), "GK_ILLEGAL_DISPATCH_KILL": kill,
     })
@@ -141,6 +144,18 @@ def test_default_reason_gate_present_and_crossrev_exempt():
         "default 闸条件须含 crossrev 豁免（--crossrev 是具名通道，不属兜底）")
     assert 'export GK_DEFAULT_REASON="$default_reason"' in s, (
         "理由未 export 到 payload（subagent_history 无审计面）")
+
+
+def test_report_dir_overridable_for_stub_dispatch():
+    """桩派发的报告落点必须可隔离（`GK_SUBAGENT_REPORT_DIR`）。
+
+    病象（2026-12-24 实测）：本文件的桩只 echo `STUB_CALLED`，但 `monitor --subagent`
+    把报告直写**真仓** `docs/analysis/subagent/` ⟹ 留下 0 字节 `.md` + `STUB_CALLED`
+    `.json`，被 `doc-align::subagent_unlogged` 判 FAIL（12 份）。旋钮被删回硬编码 ⟹ 复发。
+    """
+    assert ("local sub_out_dir=\"${GK_SUBAGENT_REPORT_DIR:-${SKILL_DIR}"
+            "/docs/analysis/subagent}\"") in _src(), (
+        "报告落点未接 `GK_SUBAGENT_REPORT_DIR` 覆盖 ⟹ 桩派发会污染真仓对账面")
 
 
 def test_sanctioned_fanout_keeps_role_and_batch_identity():

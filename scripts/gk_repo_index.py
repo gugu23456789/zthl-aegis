@@ -55,7 +55,7 @@ def _skip_dir(name: str) -> bool:
 
 
 _TITLE = "ZTHL Aegis (智御)"
-_TAGLINE = "面向 AI 辅助软件工程的确定性治理层：门禁 + 阶段推进 + 审计/红队 + 证据留痕。"
+_TAGLINE = "Agent 运行时的可信执行与可验证治理层：确定性门禁 + 可验证证据链 + 红队/审计署 + 可复现评测与前沿风险评测。"
 
 
 def _is_excluded(rel: str) -> bool:

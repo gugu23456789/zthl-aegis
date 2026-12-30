@@ -16,8 +16,9 @@
     "scripts/pre_tool_hook.py": "hook 门禁执行面（Gate 0-9 + R0.x 家族）",
     "scripts/gk_release_preflight.py": "发版预检（参数 / 产物 / 资产 / 路径 / 索引 契约）",
     "scripts/gk_mcp_loader.py": "MCP 加载安全网（声明 / 接线 / 决策 + 跨 SDK 版本）",
-    "scripts/gk_self_check.py": "环境自检（37 项，quick/full 两档）",
-    "scripts/gk_doc_align.py": "文档对齐门（35 项机检）",
+    "scripts/gk_self_check.py": "环境自检（state/校验和 · HMAC · provider · 图基线 · cron，quick/full 两档）",
+    "scripts/gk_doc_align.py": "文档对齐门（结构 / 跨引 / 生成块 / 声明↔代码机检）",
+    "references/selfdoc-layout.json": "自述目录结构/项目事实块的单一事实源（gk_docgen_facts 渲染 zh/en + 公开顶层覆盖校验）",
     "scripts/gk_satellite.py": "状态 WAL：append 片 + per-arm 索引叶",
     "scripts/gk_plugin_manifest.py": "插件加载安全网（未登记不可加载）",
     "scripts/gk_bashpy_loader.py": "bashpy-migrate 插件加载器（release→dev→missing）",
@@ -26,9 +27,15 @@
     "references/README.md": "文档索引（所有导出文档都由它链接）",
     "references/architecture-overview.md": "架构自述：数据流 / 门禁分层 / 真实形态",
     "references/ci-pipeline-template.md": "CI 模板与发版门禁（含发版前三步）",
-    "references/oss-hooks.md": "开源面 hook 口径与 MCP 安全网现状",
-    "references/credit-economy.md": "额度银行 / 经济回路正本",
+    "references/runtime-base.md": "开源面 hook 口径与 MCP 安全网现状",
+    "references/economy.md": "额度银行 / 经济回路正本",
     "references/superagent-comparison.md": "与 dsh Super-agent 的一手材料对照",
-    "references/state-storage.md": "状态存储形态、卫星片与容量纪律"
+    "references/runtime-base.md": "状态存储形态、卫星片与容量纪律",
+    "references/gk-sdk-usage.md": "gk-sdk/1 使用说明（契约 · 调用 · 审计 · MCP · 宿主接入）",
+    "examples/sdk_quickstart.py": "gk-sdk/1 最小参考客户端（quickstart，stdlib-only）",
+    "gk_sdk/client.py": "gk-sdk/1 最小 Client（in-process）",
+    "schema/gk-sdk-1.json": "gk-sdk/1 契约单源（动词/请求/响应/错误码）",
+    "scripts/gk_sdk_mcp_bridge.py": "gk-sdk/1 → MCP stdio 透传桥（含 trace 探针）",
+    "scripts/gk_sdk_log.py": "SDK 调用审计 sidecar（sdk-log）"
   }
 }

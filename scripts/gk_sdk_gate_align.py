@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REG_RE = re.compile(r'^_CMD_REG\[([^\]]+)\]="([^"|]*)\|([^"|]*)\|([^"|]*)\|([^"]*)"', re.M)
-ALLOWED_TIERS = {"read", "evaluate"}
+ALLOWED_TIERS = {"read", "evaluate", "propose"}
 ALLOWED_AUDITS = {"registry", "registry-readonly-subcommand", "sdk-readonly"}
 READONLY_SUBCOMMAND = "registry-readonly-subcommand"
 

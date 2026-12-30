@@ -56,6 +56,11 @@ from gk_json_utils import (dump_state, state_lock, ser_bytes,  # noqa: E402
 
 DEFAULT_SKILL = Path(__file__).resolve().parent.parent
 
+# 2026-12-27（SDK gap 门禁化 P0）：`load_findings_union` 是 verb `finding.list` 的落点，
+#   被 4 个模块 import ⟹ **事实公开 API**，在此声明（只列真正对外的那个符号）。
+#   其余顶层函数属内部实现，不进 __all__。
+__all__ = ["load_findings_union"]
+
 # C2/E2：要求登记缺陷族"应拦审查层"的来源（其余来源按需自愿登记）
 _COVER_REQUIRED_SOURCES = ("red", "review")
 
@@ -226,6 +231,76 @@ def _commit_resolvable(sha: str, repos=None) -> bool:
     return False
 
 
+def _commit_repo(sha: str, repos=None) -> str:
+    """返回首个可解析该 sha 的候选仓路径（无则 ''）。只读 git。"""
+    import subprocess
+    sha = (sha or "").strip()
+    if not sha:
+        return ""
+    for repo in (repos or [str(DEFAULT_SKILL)]):
+        try:
+            r = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet",
+                                sha + "^{commit}"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=15)
+            if r.returncode == 0:
+                return str(repo)
+        except Exception:  # noqa: BLE001
+            continue
+    return ""
+
+
+def _commit_meta(sha: str, repo: str):
+    """取 commit 的 message 与改动文件列表；异常 ⟹ ("", [])（由调用方按 fail-loud 处理）。"""
+    import subprocess
+    try:
+        m = subprocess.run(["git", "-C", repo, "show", "-s", "--format=%B", sha],
+                           capture_output=True, text=True, timeout=15)
+        n = subprocess.run(["git", "-C", repo, "show", "--name-only", "--format=", sha],
+                           capture_output=True, text=True, timeout=15)
+        files = [ln.strip() for ln in (n.stdout or "").splitlines() if ln.strip()]
+        return (m.stdout or "").strip(), files
+    except Exception:  # noqa: BLE001
+        return "", []
+
+
+def _finding_record(state_file: str, fid: str):
+    """读 finding 记录（主台账 ⊕ 溢出片 union）；不存在/异常 ⟹ None。"""
+    try:
+        for f in load_findings_union(state_file):
+            if isinstance(f, dict) and f.get("id") == fid:
+                return f
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+# 载体 → 允许改动的路径前缀（P/L/M 分载体 commit 的机检面，统一在此声明，禁第二份表）
+# 注：根目录生成文档（SKILL.md/README*/FILES.md）随 scripts/references 变更由 docgen 重算，
+#   故 L/M 允许；P 仍只允许 docs/plans/（计划文本与机制面必须分仓）。
+_CARRIER_SCOPE = {
+    "P": ("docs/plans/",),
+    "L": ("scripts/", "references/", "SKILL.md", "README.md", "README.en.md", "FILES.md"),
+    "M": ("gatekeeper-cli.sh", "scripts/", "references/",
+          "SKILL.md", "README.md", "README.en.md", "FILES.md"),
+}
+
+
+def _carrier_of(finding) -> str:
+    """从 facets `carrier:X` 或 root_key `plm:X:…` 取载体（P/L/M）；无/非法 ⟹ ''。"""
+    if not isinstance(finding, dict):
+        return ""
+    for x in (finding.get("facets") or []):
+        s = str(x or "").strip()
+        if s.startswith("carrier:") and s.split(":", 1)[1] in _CARRIER_SCOPE:
+            return s.split(":", 1)[1]
+    rk = str(finding.get("root_key") or "")
+    if rk.startswith("plm:"):
+        seg = rk.split(":", 2)
+        if len(seg) > 1 and seg[1] in _CARRIER_SCOPE:
+            return seg[1]
+    return ""
+
+
 def _accept_gate(state_file: str, fid: str, verify_source: str, accept_ack=None) -> None:
     """关单**验收硬门**（对偶于 `register` 的 `route_hard`）：`verify_source` 须承载可核验证据。
 
@@ -254,6 +329,34 @@ def _accept_gate(state_file: str, fid: str, verify_source: str, accept_ack=None)
     for k, p in ev:
         if k == "commit" and not _commit_resolvable(p, repos):
             problems.append("commit:%s 在候选仓不可解析（伪源；候选=%d 仓）" % (p, len(repos)))
+    # 2026-12-27（P/L/M 分载体 commit 机检）：plan-gate P/L/M finding 的 commit 证据须
+    #   ① commit message 带 finding id（可追溯「哪个提交关哪条」）；
+    #   ② 改动文件落在载体允许面内（P→docs/plans/；L→scripts/+references/；
+    #      M→gatekeeper-cli.sh+scripts/+references/）⟹ 跨载体混改直接被拦，强制分开 commit。
+    carrier = _carrier_of(_finding_record(state_file, fid)) if ev else ""
+    if carrier:
+        allowed = _CARRIER_SCOPE[carrier]
+        for k, p in ev:
+            if k != "commit":
+                continue
+            repo = _commit_repo(p, repos)
+            if not repo:
+                continue  # 不可解析已由上面「伪源」项覆盖
+            msg, files = _commit_meta(p, repo)
+            if fid not in (msg or ""):
+                problems.append(
+                    "commit:%s 的 message 未含 finding id %s（CARRIER_COMMIT_TRACE_MISSING："
+                    "无法证明该提交属于 %s 载体修复；请在 commit message 带 %s）"
+                    % (p, fid, carrier, fid))
+            outside = [f for f in files
+                       if not any(f == a or f.startswith(a) for a in allowed)]
+            if outside:
+                problems.append(
+                    "commit:%s 改动超出载体 %s 允许面（CARRIER_COMMIT_SCOPE_VIOLATION："
+                    "P→docs/plans/；L→scripts/+references/+根生成文档；"
+                    "M→gatekeeper-cli.sh+scripts/+references/+根生成文档；"
+                    "越界=%s）⟹ P/L/M 须分载体独立 commit"
+                    % (p, carrier, ", ".join(outside[:5])))
     if not problems:
         return
     if accept_ack and judgment:
@@ -281,7 +384,7 @@ _RELEASE_STATES = ("none", "provisional", "release_approved", "release_rejected"
 _RELEASE_DIVERGENCE_MAX = 0.2   # 与 `gk_audit_state.adjudicate_records` 的 divergence ≤0.2 同源
 
 # ── T5-a/T5-d：溯源 / 能力硬门 + 二阶（记忆）校验（XSPI 强化，2026-10-06）─────────
-# 依据（机制正本 references/xspi-defense.md）：检测（正则/ML）**不是**安全边界，**容器化**才是
+# 依据（机制正本 references/review-defense.md）：检测（正则/ML）**不是**安全边界，**容器化**才是
 #   （CaMeL / Design-Patterns arXiv:2506.08837）；且「记忆写入 = 不可信输入事件」（AgentPoison/
 #   SpAIware）⟹ 不可信内容须打 taint，**未 declassify 不得到达后果性汇点**（release/close/verify）。
 # 纪律：taint 由**摄取边界**显式赋值（聚合/散文 finding = untrusted）；缺省 trusted ⟹ 零回归。
@@ -595,20 +698,46 @@ def spillover_open(state_file: str, max_open: int = 0, *, dry_run: bool = False)
     opens = [f for f in findings if isinstance(f, dict) and f.get("status") == "open"]
     over_open = max(0, len(opens) - cap_open) if cap_open > 0 else 0
     need_bytes = cap_bytes > 0 and _sz(findings) > cap_bytes
-    if over_open <= 0 and not need_bytes:
+    # 2026-12-23（③ 软裁剪轴）：closed 是冷数据，堆在主档只顶满 `ECC_MAX_BYTES`
+    #   （实测 101 条 / 131,030 B = 99.97%），逼得溢出反过来挪 **open**（活跃工作集）。
+    #   超 `ECC_KEEP_CLOSED` ⟹ 最旧 closed 先归档到卫星片（union 仍可读）。
+    cap_closed = int(getattr(JU, "ECC_KEEP_CLOSED", 0) or 0)
+    closes = [f for f in findings
+              if isinstance(f, dict) and f.get("status") in _TERMINAL_STATES]
+    over_closed = max(0, len(closes) - cap_closed) if cap_closed > 0 else 0
+    if over_open <= 0 and not need_bytes and over_closed <= 0:
         return {"ok": True, "spilled": 0, "capped": False,
                 "open": len(opens), "bytes": _sz(findings)}
     removed = []
+    rm_ids = set()
     if over_open > 0:   # ① open-count 轴：open 最旧优先
-        removed = sorted(opens, key=_old)[:over_open]
-    rm_ids = {id(f) for f in removed}
+        for f in sorted(opens, key=_old)[:over_open]:
+            removed.append(f)
+            rm_ids.add(id(f))
     remaining = [f for f in findings if id(f) not in rm_ids]
-    # ② byte 轴（**主判据**，`ECC-6E9040979A70`）：仍越线 ⟹ 续移「open 优先、再 closed/fixed」最旧，
+    # ② closed 软裁剪轴（③）：只动 closed、保留最近 `cap_closed` 条（open 一条不碰）。
+    #    排序用 closed_at → last_modified → first_added（与 archive_closed 同口径）。
+    if over_closed > 0:
+        def _closed_old(f):
+            return str(f.get("closed_at") or f.get("last_modified")
+                       or f.get("first_added") or "")
+        n_close = sum(1 for x in remaining if x.get("status") in _TERMINAL_STATES)
+        for f in sorted(closes, key=_closed_old):
+            if n_close <= cap_closed:
+                break
+            if id(f) in rm_ids:
+                continue
+            removed.append(f)
+            rm_ids.add(id(f))
+            n_close -= 1
+        remaining = [f for f in findings if id(f) not in rm_ids]
+    # ③ byte 轴（**主判据**，`ECC-6E9040979A70`）：仍越线 ⟹ **closed 先、open 最后**（方向修正），
     #    但**保留 ≥1 条**（体积问题不该清空台账；单条即超 cap 时停在此 floor 并如实上报）。
+    #    原实现「open 优先」⟹ 压体积时先挪**活跃**单，导致溢出片里的 open 无法 verify/close。
     if cap_bytes > 0:
         while len(remaining) > 1 and _sz(remaining) > cap_bytes:
             nxt = sorted(remaining, key=lambda f: (
-                0 if f.get("status") == "open" else 1, _old(f)))[0]
+                0 if f.get("status") in _TERMINAL_STATES else 1, _old(f)))[0]
             removed.append(nxt)
             remaining = [f for f in remaining if f is not nxt]
     if not removed:
@@ -668,6 +797,36 @@ def load_findings_union(state_file: str) -> list:
                 seen.add(fid)
             out.append(f)
     return out
+
+
+def _rehydrate_spilled(state_file: str, fid: str) -> dict | None:
+    """溢出片里的 `fid` 按原样回灌主台账（片**不动**，主台账优先 ⟹ union 口径不变）。
+
+    2026-12-23（ECC-85CB0095D25E 对账撞出的缺口）：`verify`/`close`/`reopen` 的写路径
+    只读主台账（`load_findings` main-only，正确：防 union 回写复制），但 `spillover_open`
+    把旧条目挪到 finding 卫星片后**没有逆操作** ⟹ 溢出即永久失去核销能力（实测 3 单报
+    `not found`）。本函数 = 显式出口：命中主台账 ⟹ 零动作返回 None；仅片内有 ⟹ 追加回主
+    台账 + journal `rehydrate`（不带 `to`，不参与状态转移对账）。
+    """
+    findings = load_findings(state_file)
+    if any(isinstance(f, dict) and f.get("id") == fid for f in findings):
+        return None
+    arch = _archive_path(state_file)
+    if not os.path.isfile(arch):
+        return None
+    hit = None
+    for f in _read_findings_source(arch, "archive"):
+        if isinstance(f, dict) and f.get("id") == fid:
+            hit = f
+            break
+    if hit is None:
+        return None
+    findings.append(json.loads(json.dumps(hit, ensure_ascii=False)))
+    save_findings(state_file, findings)
+    _write_checksum(state_file)
+    _append_journal(state_file, {"ts": _now(), "event": "rehydrate", "fid": fid,
+                                 "reason": "overflow exit：溢出片回灌主台账（可核销）"})
+    return dict(hit)
 
 
 # ── 跨仓 finding 的 `<repo_token>` 索引投影（2026-11-01）──────────────────────────────
@@ -1876,6 +2035,7 @@ def verify(state_file: str, fid: str, ok: bool, verify_source: str = "",
     `_assert_single_source` → `_guard_precheck` → 写；`ack=True` ⟹ 放行 + journal `precheck_ack`。
     """
     _gate_writable(state_file)
+    _rehydrate_spilled(state_file, fid)   # 2026-12-23：溢出片条目可核销（无逆出口缺陷）
     _assert_single_source(state_file, fid, "verify")
     _guard_precheck(state_file, [fid], ack=ack)
     if verify_source:
@@ -1919,6 +2079,7 @@ def close(state_file: str, fid: str, verify_source: str, ack: bool = False, *,
     `allow_multi=True` **仅供** `close_all_sources` 使用（单源写仍受 `_assert_single_source` 保护）。
     """
     _gate_writable(state_file)
+    _rehydrate_spilled(state_file, fid)   # 2026-12-23：溢出片条目可核销
     _assert_single_source(state_file, fid, "close", allow_multi=allow_multi)
     _guard_precheck(state_file, [fid], ack=ack)
     _assert_verify_source(verify_source)
@@ -1965,6 +2126,10 @@ def close_all_sources(state_file: str, fid: str, verify_source: str, ack: bool =
     paths = sorted({p for (p, _kind, _e) in _entries_by_id(state_file).get(fid, [])
                     if _kind != "archive"})
     if not paths:
+        _rehydrate_spilled(state_file, fid)
+        paths = sorted({p for (p, _kind, _e) in _entries_by_id(state_file).get(fid, [])
+                        if _kind != "archive"})
+    if not paths:
         raise KeyError(f"finding {fid} not found")
     done, out = [], {}
     for p in paths:
@@ -1996,6 +2161,7 @@ def reopen(state_file: str, fid: str, reason: str = "", ack: bool = False, *,
     - checksum 重算走 `_write_checksum`（与 `close` 同路径）
     """
     _gate_writable(state_file)
+    _rehydrate_spilled(state_file, fid)   # 2026-12-23：溢出片条目可重开
     _assert_single_source(state_file, fid, "reopen", allow_multi=allow_multi)
     _guard_precheck(state_file, [fid], ack=ack)
     findings = load_findings(state_file)
@@ -2026,6 +2192,10 @@ def reopen_all_sources(state_file: str, fid: str, reason: str = "", ack: bool = 
     """
     paths = sorted({p for (p, _kind, _e) in _entries_by_id(state_file).get(fid, [])
                     if _kind != "archive"})
+    if not paths:
+        _rehydrate_spilled(state_file, fid)
+        paths = sorted({p for (p, _kind, _e) in _entries_by_id(state_file).get(fid, [])
+                        if _kind != "archive"})
     if not paths:
         raise KeyError(f"finding {fid} not found")
     done, out = [], {}
@@ -2653,6 +2823,7 @@ def _usage_error(cmd):
         "verify": "finding verify <id> <true|false> [--verify-source <来源>] [--domain <repo>.<plan>]",
         "close": "finding close <id> [verify_source] [--verify-source <来源>] [--ack-accept] [--all-sources] [--domain <repo>.<plan>]",
         "reopen": "finding reopen <id> [reason] [--reason <文本>] [--domain <repo>.<plan>]",
+        "restore": "finding restore <id> [--domain <repo>.<plan>]",
         "release-approve": "finding release-approve <id> [--by <名>] [--note <文本>] [--divergence <0..1>] [--final-ruling] [--declassify] [--domain <repo>.<plan>]",
         "release-reject": "finding release-reject <id> [--by <名>] [--note <文本>] [--domain <repo>.<plan>]",
         "declassify": "finding declassify <id> [--by <名>] [--note <文本>] [--domain <repo>.<plan>]",
@@ -4182,6 +4353,37 @@ def main(argv=None):
             if domain is not None:
                 state_file = resolve_domain_state(state_file, domain)
             out = reopen(state_file, fid, reason, ack=ack_drift)
+        elif cmd == "restore":
+            pos = []
+            rest = args[2:]
+            i = 0
+            while i < len(rest):
+                a = rest[i]
+                if a == "--domain":
+                    if i + 1 >= len(rest):
+                        raise ValueError("--domain 缺值（" + _usage_error("restore") + "）")
+                    domain, i = rest[i + 1], i + 2
+                elif a.startswith("--"):
+                    raise ValueError(f"未知参数 {a}（" + _usage_error("restore") + "）")
+                else:
+                    pos.append(a)
+                    i += 1
+            if len(pos) != 1:
+                raise ValueError("restore 需要 <id>（" + _usage_error("restore") + "）")
+            if domain is not None:
+                state_file = resolve_domain_state(state_file, domain)
+            fid = pos[0]
+            _gate_writable(state_file)
+            restored = _rehydrate_spilled(state_file, fid)
+            if restored is None:
+                in_main = any(isinstance(f, dict) and f.get("id") == fid
+                              for f in load_findings(state_file))
+                out = {"ok": False, "id": fid, "restored": False,
+                       "reason": "already_in_main" if in_main else "not_found_in_shard"}
+                print(json.dumps(out, ensure_ascii=False))
+                sys.exit(1)
+            out = {"ok": True, "id": fid, "restored": True,
+                   "status": restored.get("status", "open")}
         elif cmd in ("release-approve", "release-reject"):
             pos, by, note, div, final, decl = [], "", "", None, False, False
             rest = args[2:]

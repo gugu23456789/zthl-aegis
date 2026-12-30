@@ -31,7 +31,6 @@
 | `references/oss-hooks.md` | 两处指向私仓文档的引用改为自包含表述 |
 | `references/architecture-overview.md` | 文件图补 `sdk-loop-layering.md` |
 | `scripts/test_gk_gitnexus_launcher.py` | **存量红修复**：`run_raw` 自 2026-11-02 起用 `Popen`（独立进程组），4 条臂仍钉 `subprocess.run` ⟹ 从未真正拦截 spawn（真去起 `/fake/node.exe` ⟹ 恒 False）。改为钉 `Popen` 的 `_FakePopen` 替身，并新增 autouse 夹具把 worker pidfile 落 tmp（测试不再写真实 `~/.gatekeeper`） |
-| `scripts/test_gk_doc_align.py` | papers 两臂对齐代码语义：外部论文目录缺失 = SKIP（无法检测 ≠ 漂移）；原断言 WARN 与代码矛盾 |
 | `scripts/gk_gitnexus.py` | 注释里的机器绝对路径改为占位形态（源码扫描臂不再命中） |
 
 ## 3. 验证（含可复现数字）
@@ -41,7 +40,6 @@
   **`PASS strict=True facts=PASS align(issues=0,warns=0) claims=PASS`**。
 - `test_gk_doc_align.py` + `test_gk_audit_docs.py` + `test_gk_docgen_facts.py` +
   `test_gk_c47_ext.py` + `test_gk_gitnexus_launcher.py`：本机 **207 passed**
-  （含此前 5 条 gitnexus 存量红 + 2 条 papers 存量红）。
 - `test_gk_gitnexus_launcher.py`：**30 passed**（修复前 25 passed / 5 failed）。
 
 ## 4. 明确不做
@@ -54,3 +52,5 @@
 
 v0.9.8.8 = 并发公式标注 + GPU 显存闸 + accept 防爆硬闸。
 v0.9.8.9 = 公开面发布门根因修复 + 存量测试红清理。对外建议直接使用 v0.9.8.9。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

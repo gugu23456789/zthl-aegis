@@ -30,8 +30,10 @@
 红先纪律：实现前本文件必须全红（②a/99056 断言失败；②b/③/④ 子进程超时或结果不符）。
 """
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -43,6 +45,17 @@ import pre_tool_hook as h  # noqa: E402
 SKILL_WIN = "<home>\\.trae\\skills\\spz-gatekeeper-r-sequence"
 SKILL_WSL = "<home>/.trae/skills/spz-gatekeeper-r-sequence"
 WIN_PY = "<home>/AppData/Local/Programs/Python/Python311/python.exe"
+
+
+def _win_py() -> str:
+    """宿主形态臂所需 Windows python：WSL 用固定落点；Windows 用当前解释器（同为原生）。"""
+    return sys.executable if os.name == "nt" else WIN_PY
+
+
+def _win_tmp() -> Path:
+    """递脚本的临时目录：按宿主取原生形态（不写死 `/mnt/c`）。"""
+    return (Path(tempfile.gettempdir()) if os.name == "nt"
+            else Path("<home>/AppData/Local/Temp"))
 
 # ═══════════════ Windows 宿主子进程探针 ═══════════════
 # 每条臂**单独一次**子进程（任一条死循环都不得连带其它臂）；超时 = RED 证据，不是 flaky。
@@ -118,13 +131,14 @@ def _win_form(p) -> str:
 
 def _run_arm(arm: str, timeout: int = 25) -> dict:
     """Windows python 跑单臂；超时 → 抛 AssertionError（= ③ 死循环的 RED 证据）。"""
-    assert Path(WIN_PY).exists(), f"Windows python 不在位，宿主形态臂不可测：{WIN_PY}"
-    tmp_win = Path("<home>/AppData/Local/Temp")
+    win_py = _win_py()
+    assert Path(win_py).exists(), f"Windows python 不在位，宿主形态臂不可测：{win_py}"
+    tmp_win = _win_tmp()
     assert tmp_win.is_dir(), f"Windows 临时目录不可见（无法给宿主 python 递脚本）：{tmp_win}"
     script = tmp_win / f"gk_xenv_child_{arm}_{uuid.uuid4().hex[:6]}.py"
     script.write_text(_child_script(arm), encoding="utf-8")
     try:
-        r = subprocess.run([WIN_PY, _win_form(script), _win_form(SCRIPT_DIR), arm],
+        r = subprocess.run([win_py, _win_form(script), _win_form(SCRIPT_DIR), arm],
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise AssertionError(

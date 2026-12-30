@@ -1,28 +1,178 @@
 {
   "schema": "gk-mechanism-registry/1",
-  "what": "机制 → 正本文档 → 入口脚本 → 校验面 的单一事实源。消费方：scripts/gk_mechanism_docs.py（生成/闸）、gk_release_notes.py（架构进化与安全哲学两节的取数面）、gk_release_preflight.py 第 16 项 mechanism_docs。",
-  "discipline": "新增机制 = 新增正本 + 在本文登记；正本里的事实块由脚本生成，禁手改。豁免必须写 reason；无 reason 的豁免本身判红。",
+  "what": "机制 → 正本文档 → 入口脚本 → 校验面 → benchmark 场景 的单一事实源。消费方：scripts/gk_mechanism_docs.py（生成/闸：GK-MECH 块 + bench 覆盖矩阵）、gk_merge_cli.py（合并后自动重算 GK-MECH 块，2026-12-22）、gk_bench_compare.py（违规 → 机制归因，2026-12-25）、gk_release_notes.py（架构进化与安全哲学两节的取数面）、gk_release_preflight.py 第 16 项 mechanism_docs（发版前复核）。",
+  "discipline": "新增机制 = 新增正本 + 在本文登记 + 对 benchmark 表态（bench.map 或 bench.waivers）；正本里的事实块与 bench 覆盖矩阵由脚本生成，禁手改。豁免必须写 reason；无 reason 的豁免本身判红。",
+  "bench": {
+    "rule": "机制 → benchmark 场景（2026-12-25）。每个机制必须在 bench.map 里声明场景引用（suite:scenario 或 suite:*），或在 bench.waivers 里写豁免理由；基线里每个场景必须被 ≥1 机制认领（否则红，bench.orphans 可豁免但须 reason）。机制入口自基线 git_head 以来有改动 ⟹ 对应场景标 WARN「需复核」（bench 是阶段性的，机制变则口径随之变）。WARN 的收口是 bench.reviews[<id>] = {head, reason}：人确认该改动不需要重采时登记复核锚点，锚点之后入口再有改动 WARN 复现；锚点不在 HEAD 祖先链上或 reason 为空 ⟹ 红。",
+    "map": {
+      "state-storage": [
+        "state:*",
+        "satellite:*",
+        "runtime:state-verify"
+      ],
+      "state-write-path": [
+        "gate:*"
+      ],
+      "merge-gate": [
+        "runtime:merge-guard",
+        "chain:chain-merge"
+      ],
+      "worktree-pool": [
+        "runtime:route-resolve",
+        "runtime:rate-guard"
+      ],
+      "hook-contract": [
+        "runtime:plan-pointer"
+      ],
+      "sdk-contract": [
+        "runtime:sdk-envelope",
+        "runtime:sdk-log-append",
+        "runtime:evidence-lookup"
+      ],
+      "audit-lifecycle": [
+        "chain:chain-admit-on",
+        "chain:chain-admit-off"
+      ],
+      "release-pipeline": [
+        "release:*"
+      ]
+    },
+    "waivers": {
+      "release-cadence": "节奏/日历判定，无性能面",
+      "convergence-evaluator": "收敛判定为纯逻辑；CPU 对照由 chain:chain-review 间接代表，独立场景待补",
+      "credit-economy": "额度记账落在 state 写路径，成本由 state/gate 套件代表",
+      "red-guard": "红队守卫判定，无热路径",
+      "xspi-defense": "跨会话注入防御匹配为纯内存；匹配耗时场景待补",
+      "plan-writing-safety-net": "计划写入安全网（判定），无热路径",
+      "sdk-loop-layering": "SDK 分层契约，无热路径",
+      "plan-refinement": "计划质询流程（多臂 LLM 协作面），无稳定性能基线",
+      "project-review": "项目评审编排，无热路径",
+      "test-gate": "测试门耗时记在 test-gate-log → measurements.json，不进 bench 套件",
+      "edit-gate": "编辑预算准入为纯内存判定；edit_budget 记账延迟场景待补",
+      "session-bus": "mail 落盘走同一 state 写路径（由 state 套件代表）；会话编排放场景待补",
+      "audit-depth": "审计深度扫描由审计序列/chain-review 覆盖，无独立性能面",
+      "red-vectors": "红队向量执行属测试门，非运行期热路径",
+      "moa-judgment": "MoA 聚合判定为离线批处理，无稳定基线",
+      "self-check": "环境自检按需触发，无热路径",
+      "doc-consistency": "文档一致性检查由 CI/审计跑，非运行期",
+      "measure-collect": "测量汇总器（消费 bench 基线与 test-gate 日志），本身不是被测量机制",
+      "sdk-gap": "SDK 差距清单生成，离线",
+      "xplat-audit": "静态一致性审计（AST 只读）：不测自己；验收面 = 自身单测 + `--sync` 的 check:xplat 复检",
+      "bench-chain": "bench 基础设施自身（采集/对比工具），不测自己"
+    },
+    "orphans": {
+      "chain:chain-review": "认领机制（paper-neighbors）属私仓导出排除面，公开包不含该机制"
+    },
+    "reviews": {
+      "hook-contract": {
+        "head": "783d0b20a5f40289f9fd01419b8e9a70529cd838",
+        "at": "2026-12-30",
+        "reason": "gk_branch_guard.py 仅补 docstring（comment_integrity 要求），判定分支与热路径零改动；runtime:plan-pointer 场景口径不变，无需重采；区间内 4 个入口仅补 docstring（AST 结构指纹逐一相同，机器可验）",
+        "prev": "43c919efd32ca057b40ce6cc89b191e910ab0ea1",
+        "scope": "comments-only"
+      },
+      "audit-lifecycle": {
+        "head": "fddfa59ad0fdd32aa580bc07ae3ed9f0060fe604",
+        "at": "2026-12-29",
+        "reason": "该提交在 audit --all 增 sdk 域 6 项（check_sdk：契约自检/能力覆盖/分派等价/证据回环脱敏/MCP 派生/降级显式），不改 admit 判定与 chain:chain-admit-on/off 场景口径；sdk 性能另由 runtime 套件覆盖，无需重采；锚点即复核点（区间为空），入口无改动",
+        "prev": "fddfa59a",
+        "scope": "comments-only"
+      },
+      "release-pipeline": {
+        "head": "56081d7bc8b35c4040c0ec35435708b821d5b6fb",
+        "at": "2026-12-30",
+        "reason": "入口有真实逻辑改动（F4 导出清单 + release_triangulation 三面对账），但基线场景集合与 bench.map 均未变（机器可验）",
+        "prev": "e4c27640",
+        "scope": "scenarios-unchanged"
+      },
+      "state-write-path": {
+        "head": "783d0b20a5f40289f9fd01419b8e9a70529cd838",
+        "at": "2026-12-30",
+        "reason": "新增 scripts/gk_json_pick.py 属无状态纯变换（stdin JSON → 取键 → 紧凑 JSON），不读写 state、不进 state 热路径；state 套件场景口径与基线不变，无需重采；区间内 4 个入口仅补 docstring（AST 结构指纹逐一相同，机器可验）",
+        "prev": "68933aa2",
+        "scope": "comments-only"
+      },
+      "state-storage": {
+        "head": "2c0626b5ae9f85f6e968734df319024a06199a69",
+        "at": "2026-12-30",
+        "reason": "新增 scripts/gk_json_pick.py 属无状态纯变换（stdin JSON → 取键 → 紧凑 JSON 输出），用于把 gatekeeper-cli.sh 的内联 payload 下沉（棘轮 89→88）；不读写 state、不进 state 热路径，state 套件场景口径与基线不变，无需重采；本区间内 6 个入口无改动；新增 gk_json_pick.py 发生在该点之前，属无状态纯变换",
+        "prev": "783d0b20",
+        "scope": "comments-only"
+      }
+    }
+  },
   "coverage": {
     "glob": "scripts/gk_*.py",
     "waivers": [
       {
-        "pattern": "scripts/gk_mechanism_docs.py",
-        "reason": "本闸自身（文档生成器）：它校验别的机制有没有正本，自己不是运行期机制，无对外机制面可写"
+        "pattern": "scripts/gk_plan_refinement_doc.py",
+        "reason": "计划质询正本的文档生成器（从活代码派生 references/plan-refinement.md），不是运行期机制"
+      },
+      {
+        "pattern": "scripts/gk_keys_link.py",
+        "reason": "worktree `.keys` 跨宿主单源链接工具（Windows junction / WSL symlink），供 R19 与原生验收调用；工具库，非独立运行期机制（2026-11-18）"
+      },
+      {
+        "pattern": "scripts/gk_worktree_safety.py",
+        "reason": "worktree 已跟踪文件缺失检测/恢复/快照的只读安全网工具（2026-12-06 slot-4 事故后新增）；非运行期机制"
+      },
+      {
+        "pattern": "scripts/gk_ed25519_guard.py",
+        "reason": "Ed25519 验签安全闸（小阶公钥/恒等点拒绝，2026-12-22 P5-P0）是**跨机制共用的密码学基础件**——被 gk_agent_identity / gk_audit_state / gk_crypto_cli / gk_ember_replay 同时引用，无独立运行期机制面；其正确性由 test_gk_ed25519_guard.py 与红队靶 _red_attacks.py 覆盖"
+      },
+      {
+        "pattern": "scripts/gk_paper_style.py",
+        "reason": "期刊写作风格画像生成器（build/check/backtest，advisory、0 API，吃 markdown 语料出统计），不是运行期机制；不参与 criteria 计分与 blocker，无 bench 场景与审计入口（2026-12-27）"
       }
     ]
   },
   "mechanisms": [
     {
+      "id": "sdk-contract",
+      "title": "gk-sdk/1 契约与能力覆盖（自动刷新正本）",
+      "doc": "references/plan-sdk.md",
+      "entrypoints": [
+        "scripts/gk_sdk_schema.py",
+        "scripts/gk_sdk_log.py",
+        "scripts/gk_sdk_mcp_bridge.py",
+        "gk_sdk/client.py",
+        "scripts/gk_mcp_loader.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_sdk_schema.py",
+        "scripts/test_gk_sdk_parity.py",
+        "scripts/test_gk_sdk_cli_parity.py",
+        "scripts/test_gk_sdk_r33.py",
+        "scripts/test_gk_sdk_docs.py",
+        "scripts/test_gk_sdk_quickstart.py",
+        "scripts/test_gk_sdk_isolation.py",
+        "scripts/test_gk_sdk_limits.py",
+        "scripts/test_gk_sdk_propose.py",
+        "scripts/test_gk_sdk_log.py",
+        "scripts/test_gk_sdk_evidence.py",
+        "scripts/test_gk_sdk_mcp_bridge.py",
+        "scripts/test_gk_sdk_gate_align.py",
+        "scripts/test_gk_sdk_review_aggregate.py",
+        "scripts/test_gk_sdk_review_score.py",
+        "scripts/test_gk_mcp_loader.py"
+      ]
+    },
+    {
       "id": "merge-gate",
       "title": "合并前置闸",
-      "doc": "references/merge-gate.md",
+      "doc": "references/delivery-pipeline.md",
       "entrypoints": [
         "scripts/gk_merge_cli.py",
         "scripts/gk_merge_guard.py",
         "scripts/gk_merge_hook.py",
         "scripts/gk_merge_hook_install.py"
       ],
-      "cli": ["merge", "premerge", "merge-hook"],
+      "cli": [
+        "merge",
+        "premerge",
+        "merge-hook"
+      ],
       "tests": [
         "scripts/test_gk_merge_cli.py",
         "scripts/test_gk_merge_guard.py",
@@ -33,14 +183,18 @@
     {
       "id": "worktree-pool",
       "title": "工作目录池与路由",
-      "doc": "references/worktree-pool.md",
+      "doc": "references/runtime-base.md",
       "entrypoints": [
         "scripts/gk_worktree_pool.py",
         "scripts/gk_worktree_owner.py",
         "scripts/gk_route_center.py",
         "scripts/gk_apply_worktree_cli.py"
       ],
-      "cli": ["apply-worktree", "route-check"],
+      "cli": [
+        "apply-worktree",
+        "route-check",
+        "mail"
+      ],
       "tests": [
         "scripts/test_gk_worktree_pool.py",
         "scripts/test_gk_worktree_owner.py",
@@ -51,13 +205,16 @@
     {
       "id": "audit-lifecycle",
       "title": "审计生命周期",
-      "doc": "references/audit-lifecycle.md",
+      "doc": "references/review-defense.md",
       "entrypoints": [
         "scripts/gk_audit_lifecycle.py",
         "scripts/gk_audit_state.py",
         "scripts/gk_node_guard.py"
       ],
-      "cli": ["audit", "node-guard"],
+      "cli": [
+        "audit",
+        "node-guard"
+      ],
       "tests": [
         "scripts/test_gk_audit_lifecycle.py",
         "scripts/test_gk_audit_state.py",
@@ -67,7 +224,7 @@
     {
       "id": "release-pipeline",
       "title": "发布管线",
-      "doc": "references/release-pipeline.md",
+      "doc": "references/delivery-pipeline.md",
       "entrypoints": [
         "scripts/gk_release_preflight.py",
         "scripts/gk_public_bridge.py",
@@ -82,43 +239,581 @@
         "scripts/test_gk_release_notes.py",
         "scripts/test_pack_release.py"
       ]
+    },
+    {
+      "id": "release-cadence",
+      "title": "发版节奏判据",
+      "doc": "references/delivery-pipeline.md",
+      "entrypoints": [
+        "scripts/gk_release_cadence.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_release_cadence.py"
+      ]
+    },
+    {
+      "id": "hook-contract",
+      "title": "Hook 契约与安装安全网",
+      "doc": "references/runtime-base.md",
+      "entrypoints": [
+        "scripts/pre_tool_hook.py",
+        "scripts/pre_tool_hook_wrapper.sh",
+        "scripts/gk_hook_manage.py",
+        "scripts/gk_branch_guard.py"
+      ],
+      "cli": [
+        "pre-tool-check"
+      ],
+      "tests": [
+        "scripts/test_pre_tool_hook.py",
+        "scripts/test_pre_tool_hook_malware_gate.py",
+        "scripts/test_gk_hook_manage.py"
+      ]
+    },
+    {
+      "id": "state-storage",
+      "title": "State 存储与回收",
+      "doc": "references/runtime-base.md",
+      "entrypoints": [
+        "scripts/gk_state.py",
+        "scripts/gk_state_forms.py",
+        "scripts/gk_satellite.py",
+        "scripts/gk_json_utils.py",
+        "scripts/gk_state_map.py",
+        "scripts/gk_json_pick.py"
+      ],
+      "cli": [
+        "state",
+        "state-patch",
+        "adjudicate"
+      ],
+      "tests": [
+        "scripts/test_gk_state_forms.py",
+        "scripts/test_gk_satellite.py",
+        "scripts/test_gk_state_map.py"
+      ]
+    },
+    {
+      "id": "convergence-evaluator",
+      "title": "收敛评估器",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_convergence_estimator.py",
+        "scripts/gk_convergence_evaluator.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_convergence_estimator.py",
+        "scripts/test_gk_convergence_evaluator.py"
+      ]
+    },
+    {
+      "id": "credit-economy",
+      "title": "信用分与额度银行",
+      "doc": "references/economy.md",
+      "entrypoints": [
+        "scripts/gk_credit_ledger.py",
+        "scripts/gk_budget_ledger.py",
+        "scripts/gk_quota_bank.py"
+      ],
+      "cli": [
+        "balance"
+      ],
+      "tests": [
+        "scripts/test_gk_credit_ledger.py",
+        "scripts/test_gk_budget_ledger.py",
+        "scripts/test_gk_quota_bank.py"
+      ]
+    },
+    {
+      "id": "red-guard",
+      "title": "红队本地确定性护栏",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_red_guard.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_red_guard.py"
+      ]
+    },
+    {
+      "id": "xspi-defense",
+      "title": "XSPI 污染攻防",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_norm.py",
+        "scripts/gk_moa_aggregate.py",
+        "scripts/gk_finding.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_norm.py",
+        "scripts/test_gk_moa_aggregate.py",
+        "scripts/test_gk_finding_release.py"
+      ]
+    },
+    {
+      "id": "plan-writing-safety-net",
+      "title": "计划写入安全网",
+      "doc": "references/plan-sdk.md",
+      "entrypoints": [
+        "scripts/gk_plan_lint.py"
+      ],
+      "cli": [
+        "plan-lint"
+      ],
+      "tests": [
+        "scripts/test_gk_plan_lint.py",
+        "scripts/test_gk_plan_lint_pw.py"
+      ]
+    },
+    {
+      "id": "sdk-loop-layering",
+      "title": "Agent Loop 分层条款",
+      "doc": "references/plan-sdk.md",
+      "entrypoints": [
+        "scripts/subagent_runner.py",
+        "scripts/gk_role_regions.py",
+        "scripts/gk_suba_tiers.py"
+      ],
+      "cli": [
+        "monitor"
+      ],
+      "tests": [
+        "scripts/test_subagent_role_tools.py",
+        "scripts/test_gk_suba_tiers.py",
+        "scripts/test_agents_sdk.py"
+      ]
+    },
+    {
+      "id": "plan-refinement",
+      "title": "计划质询（R 侧语义）",
+      "doc": "references/plan-refinement.md",
+      "entrypoints": [
+        "scripts/subagent_runner.py",
+        "scripts/gk_moa_aggregate.py"
+      ],
+      "cli": [
+        "plan-refinement",
+        "moa-aggregate",
+        "adjudicate"
+      ],
+      "tests": [
+        "scripts/test_gk_plan_refinement_doc.py",
+        "scripts/test_gk_moa_aggregate.py"
+      ]
+    },
+    {
+      "id": "project-review",
+      "title": "开源项目申报前置评审（静态证据）",
+      "doc": "references/plan-sdk.md",
+      "entrypoints": [
+        "scripts/gk_project_review.py",
+        "scripts/gk_project_review_calibrate.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_project_review.py",
+        "scripts/test_gk_project_review_calibrate.py"
+      ]
+    },
+    {
+      "id": "test-gate",
+      "title": "测试执行统一中台（并行入口 + 总时长红线 + 基线自修剪）",
+      "doc": "references/delivery-pipeline.md",
+      "entrypoints": [
+        "scripts/gk_test_gate.py",
+        "scripts/_accept_cli.sh",
+        "scripts/gk_watchdog.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_test_gate.py",
+        "scripts/test_hook_test_gate.py"
+      ]
+    },
+    {
+      "id": "state-write-path",
+      "title": "state 写入链（单写者 + WAL + 写声明）",
+      "doc": "references/runtime-base.md",
+      "entrypoints": [
+        "scripts/gk_state_patch.py",
+        "scripts/gk_state_route.py",
+        "scripts/gk_state_wal.py",
+        "scripts/gk_write_claims.py"
+      ],
+      "cli": [
+        "state-patch"
+      ],
+      "tests": [
+        "scripts/test_gk_state_patch.py",
+        "scripts/test_gk_state_route.py",
+        "scripts/test_gk_state_wal.py",
+        "scripts/test_gk_write_claims.py"
+      ]
+    },
+    {
+      "id": "edit-gate",
+      "title": "编辑写入门（预算准入 + 落地核验）",
+      "doc": "references/runtime-base.md",
+      "entrypoints": [
+        "scripts/gk_edit_gate.py",
+        "scripts/gk_edit_verify.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_edit_verify.py"
+      ]
+    },
+    {
+      "id": "session-bus",
+      "title": "会话身份与跨会话邮箱",
+      "doc": "references/runtime-base.md",
+      "entrypoints": [
+        "scripts/gk_session_mail.py",
+        "scripts/gk_session_identity.py"
+      ],
+      "cli": [
+        "mail"
+      ],
+      "tests": [
+        "scripts/test_gk_session_mail.py",
+        "scripts/test_gk_session_identity.py"
+      ]
+    },
+    {
+      "id": "audit-depth",
+      "title": "审计深度 / 覆盖 / 结果归档",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_audit_depth.py",
+        "scripts/gk_audit_coverage.py",
+        "scripts/gk_audit_outcome.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_audit_depth.py",
+        "scripts/test_gk_audit_coverage.py",
+        "scripts/test_gk_audit_outcome.py"
+      ]
+    },
+    {
+      "id": "red-vectors",
+      "title": "红队向量 / 情报源 / 威胁模式（数据化单源）",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_red_vectors.py",
+        "scripts/gk_red_intel.py",
+        "scripts/gk_threat.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_red_vectors.py",
+        "scripts/test_gk_red_intel.py",
+        "scripts/test_gk_threat.py"
+      ]
+    },
+    {
+      "id": "moa-judgment",
+      "title": "MoA 判分 / 一致性 / 完整性",
+      "doc": "references/review-defense.md",
+      "entrypoints": [
+        "scripts/gk_moa_judge.py",
+        "scripts/gk_moa_kappa.py",
+        "scripts/gk_moa_integrity.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_moa_kappa.py",
+        "scripts/test_gk_moa_integrity.py"
+      ]
+    },
+    {
+      "id": "self-check",
+      "title": "全局自检（一条命令跑完环境诊断）",
+      "doc": "references/maintenance-selfcheck.md",
+      "entrypoints": [
+        "scripts/gk_self_check.py"
+      ],
+      "cli": [
+        "self-check"
+      ],
+      "tests": [
+        "scripts/test_gk_self_check.py"
+      ]
+    },
+    {
+      "id": "doc-consistency",
+      "title": "文档一致性（事实块 / 机制块 / 审查 C1–C9）",
+      "doc": "references/maintenance-selfcheck.md",
+      "entrypoints": [
+        "scripts/gk_doc_align.py",
+        "scripts/gk_docgen_facts.py",
+        "scripts/gk_mechanism_docs.py",
+        "scripts/gk_mechanism_autogen.py",
+        "scripts/gk_postmerge_check.py"
+      ],
+      "cli": [
+        "docgen",
+        "doc-align"
+      ],
+      "tests": [
+        "scripts/test_gk_doc_align.py",
+        "scripts/test_gk_docgen_facts.py",
+        "scripts/test_gk_mechanism_docs.py",
+        "scripts/test_gk_mechanism_autogen.py",
+        "scripts/test_gk_postmerge_check.py"
+      ]
+    },
+    {
+      "id": "measure-collect",
+      "title": "实测事实聚合器（2026-12-24，证据轴素材链）。",
+      "doc": "references/measure.md",
+      "entrypoints": [
+        "scripts/gk_measure_collect.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_measure_collect.py"
+      ],
+      "origin": "auto"
+    },
+    {
+      "id": "sdk-gap",
+      "title": "SDK 化差距分析（机制正本 ↔ 代码 ↔ gk-sdk/1 契约）",
+      "doc": "references/plan-sdk.md",
+      "entrypoints": [
+        "scripts/gk_sdk_gap.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_sdk_gap.py"
+      ],
+      "origin": "auto"
+    },
+    {
+      "id": "xplat-audit",
+      "title": "跨平台一致性审计（裸解释器 / cwd 契约 / 相对路径字面量 / 双源归一）",
+      "doc": "references/xplat-audit.md",
+      "entrypoints": [
+        "scripts/gk_xplat_audit.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_xplat_audit.py"
+      ],
+      "origin": "auto"
+    },
+    {
+      "id": "bench-chain",
+      "title": "端到端链路微基准（准入 / 无门禁对照 / 合并闸 / 机检）。",
+      "doc": "references/maintenance-selfcheck.md",
+      "entrypoints": [
+        "scripts/gk_bench_chain.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_bench_chain.py"
+      ],
+      "origin": "auto"
     }
   ],
   "security_invariants": [
     {
       "id": "single-entry",
       "claim": "主干的任何前进都必须经过唯一合并入口，git 侧由 reference-transaction 钩子复判",
-      "proof": {"file": "scripts/gk_merge_hook.py", "symbol": "reference-transaction"}
+      "proof": {
+        "file": "scripts/gk_merge_hook.py",
+        "symbol": "reference-transaction"
+      }
     },
     {
       "id": "ticket-ttl",
       "claim": "通行票据一次性、带签名、900 秒过期，绑定目标引用与旧值",
-      "proof": {"file": "scripts/gk_merge_hook.py", "symbol": "TICKET_TTL"}
+      "proof": {
+        "file": "scripts/gk_merge_hook.py",
+        "symbol": "TICKET_TTL"
+      }
     },
     {
       "id": "protected-region",
       "claim": "门禁自身的受保护区不允许被任何合并削弱，缩水即拒绝",
-      "proof": {"file": "scripts/gk_merge_guard.py", "symbol": "PROTECTED_REGION_SHRINK"}
+      "proof": {
+        "file": "scripts/gk_merge_guard.py",
+        "symbol": "PROTECTED_REGION_SHRINK"
+      }
     },
     {
       "id": "export-allowlist",
       "claim": "导出白名单制：默认全拒、显式放行，每条排除与豁免都必须写理由",
-      "proof": {"file": "references/oss-export-whitelist.json", "symbol": "白名单制"}
+      "proof": {
+        "file": "references/oss-export-whitelist.json",
+        "symbol": "白名单制"
+      }
     },
     {
       "id": "no-force-push",
       "claim": "发布桥没有 force push 路径，远端必须在允许清单内",
-      "proof": {"file": "scripts/gk_public_bridge.py", "symbol": "永不 force"}
+      "proof": {
+        "file": "scripts/gk_public_bridge.py",
+        "symbol": "永不 force"
+      }
     },
     {
       "id": "warn-not-red",
       "claim": "预检只在 FAIL 时判红；WARN 表示环境能力不足或已确认可接受",
-      "proof": {"file": "scripts/gk_release_preflight.py", "symbol": "\"PASS\", \"SKIP\", \"WARN\""}
+      "proof": {
+        "file": "scripts/gk_release_preflight.py",
+        "symbol": "\"PASS\", \"SKIP\", \"WARN\""
+      }
     },
     {
       "id": "c4-private-only",
       "claim": "提交数回环只在私仓生效，公开镜像的单提交历史不参与计数",
-      "proof": {"file": "scripts/gk_release_notes.py", "symbol": "os.path.isdir(os.path.join(repo, \"docs\"))"}
+      "proof": {
+        "file": "scripts/gk_release_notes.py",
+        "symbol": "os.path.isdir(os.path.join(repo, \"docs\"))"
+      }
+    }
+  ],
+  "classes": [
+    {
+      "doc": "references/runtime-base.md",
+      "title": "运行时底座（state · 工作区 · 钩子 · 写入链）",
+      "keywords": [
+        "state",
+        "worktree",
+        "hook",
+        "mail",
+        "session",
+        "edit",
+        "claim",
+        "wal",
+        "satellite",
+        "route",
+        "lease",
+        "pool",
+        "patch",
+        "pre_tool"
+      ]
+    },
+    {
+      "doc": "references/delivery-pipeline.md",
+      "title": "交付流水线（合并 · 测试 · 发布 · 节奏）",
+      "keywords": [
+        "merge",
+        "test",
+        "release",
+        "preflight",
+        "pack",
+        "notes",
+        "cadence",
+        "accept",
+        "watchdog",
+        "ci_",
+        "gate"
+      ]
+    },
+    {
+      "doc": "references/review-defense.md",
+      "title": "审查与防线（审计 · 红队 · MoA · 注入 · 收敛）",
+      "keywords": [
+        "audit",
+        "red",
+        "moa",
+        "xspi",
+        "convergence",
+        "threat",
+        "finding",
+        "ecc",
+        "sink",
+        "review",
+        "judge",
+        "defect",
+        "kappa",
+        "vectors",
+        "swe"
+      ]
+    },
+    {
+      "doc": "references/plan-sdk.md",
+      "title": "计划与 SDK 契约（计划安全网 · 质询 · SDK · 评审）",
+      "keywords": [
+        "plan",
+        "sdk",
+        "subagent",
+        "project",
+        "refine",
+        "lint",
+        "role",
+        "template",
+        "adjudicate",
+        "prose"
+      ]
+    },
+    {
+      "doc": "references/research-dissemination.md",
+      "title": "研究与传播（论文桥 · 票仓 · 分发治理）",
+      "keywords": [
+        "paper",
+        "dissemination",
+        "lottery",
+        "bridge",
+        "venue",
+        "contrib",
+        "transport",
+        "zenodo",
+        "research"
+      ]
+    },
+    {
+      "doc": "references/economy.md",
+      "title": "经济与额度（信用分 · 额度银行）",
+      "keywords": [
+        "credit",
+        "budget",
+        "quota",
+        "econ",
+        "bill",
+        "balance",
+        "ledger",
+        "bank"
+      ]
+    },
+    {
+      "doc": "references/maintenance-selfcheck.md",
+      "title": "维护与自检（自检 · 文档一致性 · 视图 · 基准）",
+      "keywords": [
+        "self_check",
+        "doc",
+        "docgen",
+        "align",
+        "view",
+        "bench",
+        "phase",
+        "anchor",
+        "comment",
+        "facts",
+        "mechanism",
+        "cron",
+        "discover",
+        "context",
+        "model",
+        "gitnexus",
+        "keys",
+        "crypto",
+        "canary",
+        "worker"
+      ]
+    },
+    {
+      "doc": "references/measure.md",
+      "title": "实测事实聚合器（2026-12-24，证据轴素材链）。",
+      "keywords": [
+        "measure"
+      ]
     }
   ]
 }

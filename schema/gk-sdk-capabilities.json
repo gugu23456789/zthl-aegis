@@ -1,0 +1,87 @@
+{
+  "schema": "gk-sdk-capabilities/1",
+  "what": "可 SDK 化能力清单：每个纯函数能力必须显式声明 sdk（已包）/ waived（带理由）/ n/a（非数据动词）。新增对冲/评审能力不登记 ⟹ --check-coverage 红。",
+  "entries": [
+    {
+      "capability": "gk_test_gate::cmd_run",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_test_gate::cmd_budget",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_test_gate::_latest",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_state_query::main",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_finding::load_findings_union",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_plan_lint::lint",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_release_preflight::repo_index_check",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_release_preflight::run_all",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_chain::run_chain",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_key_meta::main",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_moa_aggregate::cluster_references",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_paper_spec::signals_digest",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_paper_spec::hedge",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_sdk_schema::capabilities_payload",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_moa_aggregate::render_html",
+      "status": "n/a",
+      "reason": "渲染器不是数据动词（R32 复用其基座，不经 SDK 动词暴露）"
+    },
+    {
+      "capability": "gk_project_review::review",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_project_review_calibrate::run",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_paper_review::run_machine_checks",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_xplat_audit::audit",
+      "status": "sdk"
+    },
+    {
+      "capability": "gk_sdk_log::find_evidence",
+      "status": "sdk"
+    }
+  ]
+}

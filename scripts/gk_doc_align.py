@@ -8,11 +8,12 @@ monitor --align 的升格实现：0 API、纯静态扫描、JSON 检查项输出
 2026-08-28 合并 audit --docs 文档审查引擎（gk_audit_docs.check_docs 的 C1-C5
 7 项检查全部吸纳），统一 doc-align 为文档一致性 + 漂移的单一入口。
 
-检查器（32 项 = run_all 静态注册数的**唯一事实源**；`comment_code_mismatch` 双向判等，
+检查器（33 项 = run_all 静态注册数的**唯一事实源**；`comment_code_mismatch` 双向判等，
        见该检查器 ④。下表按职能列出检查器；`audit_docs` 的 7 项经
        `for r in check_audit_docs_merged()` **一次 append** 展开 ⟹ 计为 1 个注册单位；
        另有后加检查：`skill_duty_pointer`、`gk_facts` 事实块比对、
-       `retired_doc_export` 退役文档不得留在导出面、`template_registries` 模板登记表统一审计）:
+       `retired_doc_export` 退役文档不得留在导出面、`template_registries` 模板登记表统一审计、
+       `plan_refinement_doc` 计划质询正本↔活代码）:
  1. papers_framework_drift   — 论文框架 vs 当前架构事实（2026-10-27 起一篇已归档；
                                在册篇目建事实清单，部分篇目在 SKIP 内 ⟹ 检查面 = 在册且未 skip 的篇目）
  2. cli_protocol_commands    — references/cli-protocol.md 命令数 vs gatekeeper-cli.sh _CMD_REG
@@ -53,6 +54,7 @@ exit code: 1 if issues > 0（FAIL 项计 issue）；`--strict` 时 WARN 亦计�
            （2026-10-28：旧行为 WARN 恒不阻断 ⟹ 151 条锚漂移/17 条计划漂移可以「issues=0」假绿）
 """
 import ast
+import concurrent.futures
 import datetime
 import inspect
 import json
@@ -339,7 +341,10 @@ def check_skill_command_count(skill_dir: str) -> dict:
         result["status"] = "FAIL"
         result["detail"] = "SKILL.md 或 gatekeeper-cli.sh 缺失"
         return result
-    m = re.search(r"支持\s*(\d+)\s*命令", _read(skill))
+    # 2026-12-29：SKILL.md 的命令数已改由 GK-AUTO 行内标记自动刷新（gk_docgen_facts）；
+    #   同时保留旧字面量形态的兼容（漂移门仍锚定「支持 N 命令」语义）。
+    m = re.search(r"支持\s*(?:<!--\s*GK-AUTO:cli_commands\s*-->\s*)?(\d+)\s*"
+                  r"(?:<!--\s*/GK-AUTO\s*-->\s*)?命令", _read(skill))
     doc = int(m.group(1)) if m else None
     actual = _count_cmd_reg(_read(cli))
     if doc is None:
@@ -388,7 +393,7 @@ _CROSSREF_DOCS = [
     "references/sequence-node-safety-net-template.md",
     "references/meta-routing-protocol.md",
     "references/architecture-overview.md",
-    "references/oss-hooks.md",                                 # 开源 hook 契约（2026-11-03）
+    "references/runtime-base.md",                                 # 开源 hook 契约（2026-11-03）
     "references/oss-moa-phase-provenance.md",                  # MoA 污染 provenance 口径（2026-11-03）
 ]
 
@@ -863,12 +868,20 @@ def _comment_chunks(py_text: str) -> list:
     return chunks
 
 
+# 2026-12-25（性能三段）：`_refs_from_comment` 被调 2.8 万次（每注释块一次）⟹ 模式预编译到
+#   模块级（原每次传字符串走 re 缓存查找），语义与 `re.finditer/findall(字面量)` 逐字一致。
+_RX_SCRIPT_REF = re.compile(r"(?:^|[\s`'/\\])gk_[a-z0-9_]+\.py")
+_RX_CMD_PLACEHOLDER = re.compile(r"cmd_(xxx|yyy|foo|bar|demo|example)")
+_RX_CMD_REF = re.compile(r"(?<![A-Za-z0-9_.])cmd_[a-z0-9_-]+")
+_RX_FUNC_REF = re.compile(r"`([a-z][a-z0-9_]*)\(\)`")
+
+
 def _refs_from_comment(text: str) -> list:
     """从注释文本提取引用 token。返回 [(ref, kind)]。
     kind: script（gk_*.py）/ cmd（cmd_* 命令）/ func（反引号函数调用）。"""
     refs = []
     # gk_*.py 脚本引用：跳过跨仓库带路径前缀引用（git-workflow/scripts/gk_x.py 属他仓库）
-    for m in re.finditer(r"(?:^|[\s`'/\\])gk_[a-z0-9_]+\.py", text):
+    for m in _RX_SCRIPT_REF.finditer(text):
         # 匹配文本（含前缀分隔符）：前缀含路径分隔符 → 跨仓库引用，跳过
         full = m.group(0)
         if "/" in full or "\\" in full:
@@ -879,22 +892,55 @@ def _refs_from_comment(text: str) -> list:
     # 跳过占位符（cmd_xxx / cmd_yyy / cmd_foo 等——docstring 举例非真实命令名）。
     # 跳过模块限定/变量前导引用（gk_pr_score.cmd_verify 等 = python 模块函数，非 bash CLI；
     # 对齐 script 引用的跨仓库限定跳过先例——2026-09-07 批③ ⑥ 对接, comment_code_mismatch 根因）。
-    for m in re.findall(r"(?<![A-Za-z0-9_.])cmd_[a-z0-9_-]+", text):
-        if re.fullmatch(r"cmd_(xxx|yyy|foo|bar|demo|example)", m):
+    for m in _RX_CMD_REF.findall(text):
+        if _RX_CMD_PLACEHOLDER.fullmatch(m):
             continue
         refs.append((m, "cmd"))
     # 反引号包裹的函数调用（gk_xxx() / resolve_xxx() / check_xxx()）
-    for m in re.findall(r"`([a-z][a-z0-9_]*)\(\)`", text):
+    for m in _RX_FUNC_REF.findall(text):
         refs.append((m, "func"))
     return refs
 
 
-def _func_defined(func: str, py: Path, skill_dir: Path) -> bool:
+def _def_names(skill_dir: Path, texts=None) -> set:
+    """`scripts/*.py` 的 `def` 名集合（**一次读盘**，供 `_func_defined` 复用）。
+
+    2026-11-18：原 `_func_defined` 每次调用都 glob + 读全部脚本 ⟹ 实测 127 次未命中
+    × 250 脚本 ≈ 3.2 万次 open/read（WSL 9p），把 interpreter 打成 **SIGSEGV**（无 traceback、
+    无退出码，表现为「doc-align 跑到一半消失」）。索引只与脚本数同阶。
+    2026-12-25（性能）：新增可选 `texts`（调用方已读好的 `{Path: str}`）⟹ 复用同一份
+    文本，不再为索引二次读盘。
+    """
+    names = set()
+    # 口径与旧实现一致（旧 = 文本含 `def <name>(`，注释/夹具里的占位说明也算「有定义」，
+    #   如 `name()` 这类占位引用）⟹ 用不带 `^` 的宽松正则，避免行为翻转。
+    rx = re.compile(r"\bdef\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+    if texts is not None:
+        for t in texts.values():
+            names |= set(rx.findall(t or ""))
+        return names
+    try:
+        files = sorted((skill_dir / "scripts").glob("*.py"))
+    except OSError:
+        return names
+    for c in files:
+        try:
+            names |= set(rx.findall(c.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    return names
+
+
+def _func_defined(func: str, py: Path, skill_dir: Path, index=None) -> bool:
     """函数在**本文件或 `scripts/` 任一模块**定义？
 
     2026-10-13（`ECC-092EC2A72A3F`）：原只查本文件 + 3 个路由中枢 ⟹ **跨模块**引用被系统性
     误判为「缺失」（实测 `claim_ttl_s` 在 `gk_git_lease.py`、`verify` 在 `gk_finding.py`）。
+
+    `index` = `_def_names(skill_dir)` 的结果（调用方预建一次）；缺省保持旧行为（兼容直调）。
     """
+    if index is not None:
+        return func in index
     candidates = [py]
     try:
         candidates += sorted((skill_dir / "scripts").glob("*.py"))
@@ -925,6 +971,25 @@ def check_comment_code_mismatch(skill_dir: str, release: bool = False) -> dict:
     """
     result = {"check": "comment_code_mismatch"}
     sd = Path(skill_dir)
+    # 2026-12-25（性能）：**单次读盘** —— 262 个脚本原被读 4 遍（`_def_names` 1 遍 + 下面
+    #   三个循环各 1 遍）≈ 1000 次 open/read（WSL 9p 上实测 doc_align 合计 ~39s，本项 ~19s）。
+    #   改为一次读入 `all_texts` 四处复用（含 `_def_names` 的预读入口）；判据与逐次读取逐字一致。
+    #   2026-12-25（性能二段）：805 个脚本（263 生产 + 542 测试）逐个 read 实测 6.5s —— 9p 上
+    #   **open 延迟**主导（生产 2.5s / 测试 4.1s），而 9p 并发 open 有效 ⟹ 线程池并行读
+    #   （16 线程实测 0.73s）；`ex.map` 保序 ⟹ 与串行 dict **逐字节同结果**；文件少时不开线程池。
+    _py_files = sorted(sd.glob("scripts/*.py"))
+    _cli_p = sd / "gatekeeper-cli.sh"
+    _to_read = _py_files + [_cli_p, sd / "scripts" / "gk_doc_align.py"]
+    if len(_to_read) > 32:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            _rd = list(ex.map(_read, _to_read))
+    else:
+        _rd = [_read(p) for p in _to_read]
+    all_texts = dict(zip(_py_files, _rd[:len(_py_files)]))
+    cli_text = _rd[len(_py_files)]
+    self_text = _rd[len(_py_files) + 1]
+    script_names = {p.name for p in _py_files}
+    def_index = _def_names(sd, texts=all_texts)   # 2026-11-18：一次索引，杜绝重复读盘
     problems = []
     scanned = 0
     # 2026-10-13（`ECC-092EC2A72A3F`）：③ 的反引号 `name()` 也会匹配**内置函数**（`str()`/
@@ -933,58 +998,51 @@ def check_comment_code_mismatch(skill_dir: str, release: bool = False) -> dict:
     _builtins = set(dir(_bi))
     # 跨仓库已知脚本白名单（git-workflow 等兄弟仓库 loader，注释引用属合法跨仓库引用）
     cross_repo_scripts = set()
-    cli_text = _read(sd / "gatekeeper-cli.sh")
     cross_repo_scripts |= set(re.findall(r"[\w-]+/scripts/(gk_[a-z0-9_]+\.py)", cli_text))
-    for py in sd.glob("scripts/*.py"):
-        if py.name.startswith("test_"):
-            continue
-        t = _read(py)
+    _prod = [py for py in _py_files if not py.name.startswith("test_")]
+    for py in _prod:
+        t = all_texts[py]
         cross_repo_scripts |= set(re.findall(r"[\w-]+/scripts/(gk_[a-z0-9_]+\.py)", t))
+    # 2026-12-25（性能三段）：注释块提取**每文件一次**（原循环 ① 与 ② 各调一遍 `_comment_chunks`
+    #   + `_refs_from_comment`，2.8 万次调用 × 3 正则）；结果按文件缓存后两循环共用，
+    #   问题顺序（① 先 / ② 后）与逐块提取逐字一致。
+    refs_by_file = {}
+    for py in _prod:
+        rs = []
+        for chunk in _comment_chunks(all_texts[py]):
+            rs.extend(_refs_from_comment(chunk))
+        refs_by_file[py] = rs
     # ① 脚本引用实存 + ③ 函数引用实存：扫描 scripts/*.py 注释（跳过测试夹具文件）
-    for py in sorted(sd.glob("scripts/*.py")):
-        if py.name.startswith("test_"):
-            continue  # 测试夹具引用假名属用例设计，非错配
-        try:
-            t = py.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
+    for py in _prod:
+        t = all_texts[py]
         scanned += 1
-        for chunk in _comment_chunks(t):
-            for ref, kind in _refs_from_comment(chunk):
-                if kind == "script":
-                    if not (sd / "scripts" / ref).exists() and ref not in cross_repo_scripts:
-                        # 公开树：被导出排除的脚本（如 gk_paper_*）缺席是预期，不算错配。
-                        if not (release and _export_excluded("scripts/" + ref, sd)):
-                            problems.append(f"{py.name} 注释引用脚本缺失: {ref}")
-                elif kind == "func":
-                    # 跳过**内置**（`str()`…）+ **方法调用**（本文件出现 `.<name>(` ⟹ 是方法，
-                    # 如 `exists()`/`read_text()`），二者都非本仓模块函数（`ECC-092EC2A72A3F`）。
-                    if (ref not in _builtins and f".{ref}(" not in t
-                            and not _func_defined(ref, py, sd)):
-                        problems.append(f"{py.name} 注释引用函数缺失: {ref}()")
+        for ref, kind in refs_by_file[py]:
+            if kind == "script":
+                if ref not in script_names and ref not in cross_repo_scripts:
+                    # 公开树：被导出排除的脚本（如 gk_paper_*）缺席是预期，不算错配。
+                    if not (release and _export_excluded("scripts/" + ref, sd)):
+                        problems.append(f"{py.name} 注释引用脚本缺失: {ref}")
+            elif kind == "func":
+                # 跳过**内置**（`str()`…）+ **方法调用**（本文件出现 `.<name>(` ⟹ 是方法，
+                # 如 `exists()`/`read_text()`），二者都非本仓模块函数（`ECC-092EC2A72A3F`）。
+                if (ref not in _builtins and f".{ref}(" not in t
+                        and not _func_defined(ref, py, sd, def_index)):
+                    problems.append(f"{py.name} 注释引用函数缺失: {ref}()")
     # ② cmd_* 命令 → cmd_xxx() bash 函数定义（非 _CMD_REG——cmd_ 是函数名不是注册名）
     cmd_defs = set(re.findall(r"cmd_[a-z0-9_-]+(?=\(\)\s*\{)", cli_text))
     # 2026-10-13（`ECC-092EC2A72A3F`）：`cmd_*` 亦可能是 **CLI 内的非命令 token**（`case` 值 /
     #   旗标，如 `cmd_target_mismatch` 是 `reason` 值）⟹ 收 CLI 全文 token 集，命中即非「缺失」。
     cli_tokens = set(re.findall(r"cmd_[a-z0-9_-]+", cli_text))
-    for py in sorted(sd.glob("scripts/*.py")):
-        if py.name.startswith("test_"):
-            continue
-        try:
-            t = py.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for chunk in _comment_chunks(t):
-            for ref, kind in _refs_from_comment(chunk):
-                if kind == "cmd" and cmd_defs:
+    for py in _prod:
+        for ref, kind in refs_by_file[py]:
+            if kind == "cmd" and cmd_defs:
                     # CLI 函数定义 ∪ CLI 内任意 token ∪ **`scripts/` python `def`**（如
                     #   `cmd_set_nested`/`cmd_worktrees_extra`）⟹ 三者皆非「CLI 命令缺失」。
                     if (ref not in cmd_defs and ref not in cli_tokens
-                            and not _func_defined(ref, py, sd)):
+                            and not _func_defined(ref, py, sd, def_index)):
                         problems.append(f"{py.name} 注释引用命令函数缺失: {ref}")
     # ④ docstring 检查器计数（ast 解析 run_all 静态注册数；audit_docs 展开为动态，
     # 声称数 ≥ 静态注册数即 PASS——声称缩水才是过时信号）
-    self_text = _read(sd / "scripts" / "gk_doc_align.py")
     cnt_m = re.search(r"检查器（(\d+) 项", self_text)
     if cnt_m:
         declared = int(cnt_m.group(1))
@@ -1177,10 +1235,25 @@ def check_route_center_alignment(skill_dir: str) -> dict:
                 problems.append(f"MAIN_REPO_WSL 偏离文档基线: 代码={mr_code} vs 文档={mr_doc[0]}"
                                 f"（常量篡改或基线未同步）")
         # DEV_WORKTREE_ROOTS（⑤ 已查双副本一致；此处查文档基线）
-        roots_doc = set(_doc_vals(_doc_cell(baseline_sec, "DEV_WORKTREE_ROOTS")))
+        # 2026-12-23（真回归修复）：P2 去硬编码后代码已是**运行时派生**
+        #   （`DEV_WORKTREE_ROOTS = _dev_roots()` / state_route 的 `dev_worktree_roots()`，
+        #   单源 = gk_host_paths.dev_worktree_roots()），而本检查器仍只认元组字面量 ⟹
+        #   `_roots_of` 恒空 ⟹ 误报「代码缺失或为空」。按 MAIN_REPO_WSL 同款哨兵处理：
+        #   文档声明「运行时派生」⟹ 代码必须为派生赋值且**无字面量**；文档仍写字面量 ⟹
+        #   不可核对（fail-loud，禁静默假绿）。
+        roots_cell = _doc_cell(baseline_sec, "DEV_WORKTREE_ROOTS")
+        roots_doc = set(_doc_vals(roots_cell))
         roots_code = {v.lower() for v in _roots_of(rtext)}
-        if not roots_doc:
+        derived_assign = re.search(r"(?m)^DEV_WORKTREE_ROOTS\s*=\s*\w+\(", rtext)
+        if not roots_cell.strip():
             problems.append("文档基线 DEV_WORKTREE_ROOTS 缺失或无可比对值（fail-loud）")
+        elif "运行时派生" in roots_cell:
+            if not derived_assign:
+                problems.append("DEV_WORKTREE_ROOTS 文档声明运行时派生但代码非派生赋值 — "
+                                "不可核对（fail-loud）")
+            if roots_code:
+                problems.append("DEV_WORKTREE_ROOTS 偏离文档基线（文档声明运行时派生/无字面量，"
+                                f"代码却硬编码）: {sorted(roots_code)}（fail-loud）")
         elif not roots_code:
             problems.append("代码 DEV_WORKTREE_ROOTS 缺失或为空 — 与文档基线不可比对（fail-loud）")
         elif roots_code != roots_doc:
@@ -1361,6 +1434,26 @@ def check_template_registries(skill_dir: str) -> dict:
                 "detail": f"审计器不可用: {type(e).__name__}: {e}"}
     return {"check": "template_registries", "status": res.get("status", "FAIL"),
             "detail": res.get("detail", "")}
+
+
+def check_plan_refinement_doc(skill_dir: str) -> dict:
+    """计划质询正本 ↔ 活代码（2026-11-18）：`references/plan-refinement.md` 必须与
+    `gk_plan_refinement_doc.render()` 逐字一致 —— 该文档由代码派生，手改/代码漂移均判红。
+    """
+    gen = Path(skill_dir) / "scripts" / "gk_plan_refinement_doc.py"
+    if not gen.is_file():
+        return {"check": "plan_refinement_doc", "status": "SKIP",
+                "detail": "生成器未随包 — 跳过"}
+    try:
+        sys.path.insert(0, str(Path(skill_dir) / "scripts"))
+        import gk_plan_refinement_doc as _gen
+        r = _gen.check(str(skill_dir))
+    except Exception as e:  # noqa: BLE001
+        return {"check": "plan_refinement_doc", "status": "FAIL",
+                "detail": f"生成器不可用: {type(e).__name__}: {e}"}
+    return {"check": "plan_refinement_doc",
+            "status": "PASS" if r.get("ok") else "FAIL",
+            "detail": r.get("detail", "")}
 
 
 # ── A-2（T10，2026-10-29）：段职责表 ↔ STAGE 分支 gate-id 双向比对 ────────────────
@@ -1700,6 +1793,31 @@ def check_contract_enum_impl_binding(skill_dir: str) -> dict:
 #   与 `_accept_baseline.txt` 同模式）—— 不冻结则恒红 123 条，门禁失去判别力。
 SUBAGENT_BASELINE_REL = "docs/analysis/subagent-unlogged-baseline.json"
 
+# ── 锚漂移存量冻结表（2026-12-24，用户裁定 A+B 的 B 面）──────────────────────
+# 背景：docs/plans 历史计划的 `path:line` 锚随代码/文档演进持续漂移；剩余条目多为
+#   多命中通用符号（check 498 命中 / resolve 153 / dry_run 19 / _gkr_route 8）或
+#   外部件引用（tmp/、repro/、论文仓）—— 机器给不出唯一真值、人工逐条追锚无意义。
+#   存量按 `(doc, ref)` 显式冻结（同 `subagent-unlogged-baseline.json` 模式：可审计、
+#   可增删）；表外新增锚仍照常报警。
+#   与自动重钉协同：某条被自动重钉（ref 文本改变）后自然脱离冻结表、不再被掩盖；
+#   冻结后同 ref 若在文档里被「按新行号重写」也不会被误豁免（ref 变 ⟹ 表外）。
+ANCHOR_BASELINE_REL = "docs/analysis/anchor-drift-baseline.json"
+
+
+def _anchor_baseline_keys(skill_dir: str) -> set:
+    """锚漂移存量冻结表 → `{(doc, ref)}`。缺文件/坏 JSON/条目非法 ⟹ 空集（零回归）。"""
+    try:
+        bj = json.loads((Path(skill_dir) / ANCHOR_BASELINE_REL).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return set()
+    if not isinstance(bj, dict):
+        return set()
+    keys = set()
+    for it in bj.get("items") or []:
+        if isinstance(it, dict) and it.get("doc") and it.get("ref"):
+            keys.add((str(it["doc"]), str(it["ref"])))
+    return keys
+
 # 报告产出时间（2026-11-11）：文件名时间戳优先，mtime 仅兜底。
 #   病象（实测）：890 份报告 mtime 全被「工作树重建 / 批量 checkout」刷成当日 ⟹ 880 份历史
 #   报告被误判为「24h 内新增未入账」⟹ doc-align 恒 FAIL。mtime 是**可被重置**的代理信号，
@@ -2006,6 +2124,12 @@ def run_all(skill_dir: str, papers_dir: str, review_skill_dir: str,
     # 2026-11-01（用户裁定「两份文档应为自动生成产物」）：GK-FACTS 事实块 ↔ 活文件。
     #   手写数字不再被接受：块由 `gk_docgen_facts.py --write` 生成，本检查只比对。
     checks.append(check_gk_facts(skill_dir))
+
+    # 2026-11-18：计划质询正本 ↔ 活代码（文档由 gk_plan_refinement_doc.py 派生）。
+    r = check_plan_refinement_doc(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
 
     # 2026-10-04：文本↔实现等价性两类机械面 —— 臂名实存（ECC-C6CAD0E7E6B6）
     #   与契约↔实现集合等价（ECC-614F297C9792）；FAIL 均计入 issues
@@ -2373,8 +2497,29 @@ def check_plan_landing_drift(skill_dir: str) -> dict:
     return result
 
 
+def _anchor_resolve(rel: str, base_roots: list):
+    """被引路径 `rel` → 仓内实际文件（候选序与 `check_anchor_existence` 的解析面逐字一致）。"""
+    name = Path(rel).name
+    cand = [b / rel for b in base_roots] + \
+           [b / "scripts" / name for b in base_roots] + \
+           [b / "references" / name for b in base_roots] + \
+           [b / "docs" / rel for b in base_roots] + \
+           [b / "docs" / "plan-backup" / name for b in base_roots] + \
+           [b / "docs" / "plans" / name for b in base_roots] + \
+           [b / "docs" / "analysis" / name for b in base_roots]
+    return next((c for c in cand if c.is_file()), None)
+
+
+def _anchor_body(path: Path) -> list:
+    """读被引文件为行列表（读失败 ⟹ []，与旧内联 read_text+except 逐字同语义）。"""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:  # noqa: BLE001 — 与旧实现一致：任何读取异常按空正文处理
+        return []
+
+
 def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
-                           extra_roots=None) -> dict:
+                           extra_roots=None, resolve_cache=None) -> dict:
     """anchor_existence — 文档内 `path:line` 引用锚的确定性检查（缺陷1，2026-09-13 实装）。
 
     背景（第三轮质询实证）：计划/审计文档行号手打 → 编辑后漂移 → 审计层引用失效 =
@@ -2392,6 +2537,9 @@ def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
     语义：扫描面加 `<root>/<docs_subdir>`，**且**被引文件（rel）的解析基址加 `<root>`
     （故仓外计划里引**自己仓**的文件也能解析）。返回 dict 新增 `roots`（本次用的 repo 根）。
     ⚠ 不传 `extra_roots` ⟹ 与既有行为**逐字一致**（扫描面与解析基址都不变）。
+    2026-12-24（性能）：新增可选 `resolve_cache`（`{rel: Path|None}`，调用方注入后**共享**
+    本次锚→被引文件的解析结果）。同进程内 `gk_anchor_rebase.auto_plan` 复用同一份缓存 ⟹
+    不再对同一 `rel` 重新跑 7 个候选 `is_file()`。不传 ⟹ 与本函数旧行为逐字一致。
     """
     result = {"check": "anchor_existence"}
     _extras = [str(r) for r in (extra_roots or []) if str(r).strip()]
@@ -2434,15 +2582,39 @@ def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
         return None
 
     files_cache: dict[str, list[str]] = {}
+    # 2026-12-24（性能）：锚→被引文件的解析结果按 `rel` 缓存 —— 同一被引文件（如
+    #   `gatekeeper-cli.sh`）被数百条锚共享；原实现每锚重跑 7 个候选 `is_file()`。
+    #   9p/WSL 下单次 stat ≈ 3.4ms ⟹ 实测 3501 次 stat = 11.8s，是锚同步的主导 I/O 阻滞。
+    if resolve_cache is None:
+        resolve_cache = {}
     # A2（2026-09-28，ECC-F68E6BEE4F68）：两套累加器 —— `_l` = loose（WARN 计数面），
     #   `_h` = `#L`（只喂重钉面）。循环体内按 match 形态把 `anchors` / `drifted` 两个局部名
     #   **别名**到对应累加器 ⟹ 下方 6 个 append 点全部零改动。
     anchors_l, drifted_l = [], []
     anchors_h, drifted_h = [], []
-    for md in sorted({m for d in docs_dirs for m in d.glob("*.md")}, key=lambda p: str(p)):
+    # 2026-12-25（性能）：**两阶段 + 并行 I/O** —— 原实现逐锚内联解析 `target`（7 候选
+    #   `is_file()` 即 stat，实测 488 次 = 2.1s）和串行读目标文件（187 次 read_text = 1.5s），
+    #   且 content_drift 的 `nearest_hit` 每词逐行 `t.lower()`（153 万次 = 0.58s）。
+    #   现改为：① 先扫文档、收集全部锚（纯内存）；② 唯一 `rel` 的解析 + 唯一目标文件的读取
+    #   走 **ThreadPoolExecutor(16)**（9p 并发 stat/open 有效）；③ 逐锚判 verdict —— 字段/
+    #   顺序/判据与旧实现逐字一致；`nearest_hit` 改用每文件缓存的小写全文 `blob.find`（C 级）。
+    _docs = sorted({m for d in docs_dirs for m in d.glob("*.md")}, key=lambda p: str(p))
+
+    def _read_doc(p):
+        """读一篇计划文档（异常 ⟹ None，与旧 try/except continue 逐字同语义）。"""
         try:
-            text = md.read_text(encoding="utf-8", errors="replace")
-        except Exception:
+            return p.read_text(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 — 与旧实现一致：读不了就跳过该文档
+            return None
+
+    if len(_docs) > 4:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            _doc_texts = list(ex.map(_read_doc, _docs))
+    else:
+        _doc_texts = [_read_doc(p) for p in _docs]
+    pending = []
+    for md, text in zip(_docs, _doc_texts):
+        if text is None:
             continue
         for ln, line in enumerate(text.splitlines(), 1):
             # A2（2026-09-28，ECC-F68E6BEE4F68）：**同一遍扫描体内跑两条口径** —— `path:L`
@@ -2450,74 +2622,98 @@ def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
             #   面互不重叠 ⟹ 无重复计数。漂移判据实现**只有这一份**（禁第二漂移事实源）。
             for m in list(iter_anchor_refs(line, loose=True)) + \
                     list(iter_anchor_refs(line, hashl_only=True)):
-                # 形态由 match 自身判定（不引入第二套模式标志）；`#L` 走重钉面累加器。
-                anchors, drifted = ((anchors_h, drifted_h) if "#L" in m.group(0)
-                                    else (anchors_l, drifted_l))
                 ref_path, s_line, e_line = m.group(1), int(m.group(2)), m.group(3)
                 rel = ref_path.replace("\\", "/").lstrip("./")
-                # 2026-09-26（`ECC-1FA6B6E7D15C`）：解析基址 = 全部 repo 根（技能仓 + extra_roots）
-                # —— 仓外计划里引**自己仓**的文件才解析得到；extra_roots 为空 ⟹ 与旧实现逐字一致。
-                cand = [b / rel for b in base_roots] + \
-                       [b / "scripts" / Path(rel).name for b in base_roots]
-                target = next((c for c in cand if c.is_file()), None)
                 # A2：`ref` 必须**逐字保留原文锚形态** —— `apply_edits` 按文本替换（rule #6），
                 #   `#L` 锚若写成 `path:NEW` 就永远 `not_found`。
                 _sep, _rsep = ("#L", "-L") if "#L" in m.group(0) else (":", "-")
                 a = {"doc": md.name, "doc_line": ln, "ref": f"{ref_path}{_sep}{s_line}"
                      + (f"{_rsep}{e_line}" if e_line else "")}
                 a["declared_symbol"] = _bound_symbol(line, ref_path, s_line)
-                if target is None:
-                    a["verdict"] = "file_missing"
-                    drifted.append(a)
-                    continue
-                key = str(target)
-                if key not in files_cache:
-                    try:
-                        files_cache[key] = target.read_text(
-                            encoding="utf-8", errors="replace").splitlines()
-                    except Exception:
-                        files_cache[key] = []
-                body = files_cache[key]
-                if s_line > len(body) or (e_line and int(e_line) > len(body)):
-                    a["verdict"] = "line_over_eof"
-                    a["eof_lines"] = len(body)
-                    drifted.append(a)
-                    continue
-                # 关键词命中：引用 token 邻域词 × 目标行 ±2 窗口
+                # 关键词邻域词（引用 token 前后 40 字符）—— 纯文本运算，提前到扫描期算好
                 lo = max(0, m.start() - 40)
                 hi = min(len(line), m.end() + 40)
                 words = [w.lower() for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}",
                                                        line[lo:hi])
                          if w.lower() not in _ANCHOR_STOPWORDS
                          and w.lower() not in ref_path.lower()][:3]
-                if not words:
-                    a["verdict"] = "unchecked"
-                    anchors.append(a)
-                    continue
-                win = "\n".join(body[max(0, s_line - 3):s_line + 2]).lower()
-                if any(w in win for w in words):
-                    a["verdict"] = "ok"
-                    anchors.append(a)
-                else:
-                    a["verdict"] = "content_drift"
-                    a["probe_words"] = words
-                    for w in words:
-                        hit = next((i for i, t in enumerate(body, 1)
-                                    if w in t.lower()), None)
-                        if hit is not None:
-                            a["nearest_hit"] = f"{Path(rel).name}:{hit}"
-                            break
-                    # 声明符号的**最近命中行**（规则与 `gk_plan_lint._verify_literal` 逐字一致：
-                    # 优先取锚点**之后**的最近命中，否则取全文件最近）⟹ 重钉目标由此而来，可判、可复算。
-                    _sym = a.get("declared_symbol")
-                    if _sym:
-                        _occ = [i for i, t in enumerate(body, 1) if _sym in t]
-                        if _occ:
-                            _after = [i for i in _occ if i >= s_line]
-                            a["symbol_hit_line"] = (min(_after) if _after
-                                                    else min(_occ, key=lambda i: abs(i - s_line)))
-                            a["symbol_hits_total"] = len(_occ)
-                    drifted.append(a)
+                pending.append((a, rel, s_line, e_line, words, "#L" in m.group(0)))
+    # ② 唯一 `rel` 解析（缓存 + 线程并行 stat）。候选序见 `_anchor_resolve`：
+    #   2026-09-26（`ECC-1FA6B6E7D15C`）解析基址 = 全部 repo 根；2026-12-23 候选补齐
+    #   references/ 与 docs/ 下落点（消除 17 条假 file_missing）。
+    _rels = sorted({p[1] for p in pending})
+    _todo = [r for r in _rels if r not in resolve_cache]
+    if len(_todo) > 8:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            _res = list(ex.map(_anchor_resolve, _todo, [base_roots] * len(_todo)))
+    else:
+        _res = [_anchor_resolve(r, base_roots) for r in _todo]
+    for r, t in zip(_todo, _res):
+        resolve_cache[r] = t
+    # 唯一目标文件读取（线程并行；缓存键 `str(target)` 与旧实现一致）
+    _targets = {}
+    for r in _rels:
+        t = resolve_cache.get(r)
+        if t is not None:
+            _targets.setdefault(str(t), t)
+    _keys = sorted(_targets)
+    if len(_keys) > 8:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            _bodies = list(ex.map(_anchor_body, [_targets[k] for k in _keys]))
+    else:
+        _bodies = [_anchor_body(_targets[k]) for k in _keys]
+    for k, b in zip(_keys, _bodies):
+        files_cache[k] = b
+    lower_cache: dict[str, str] = {}
+    # ③ 判 verdict（顺序 = 文档序 × 行序 × 锚出现序，与旧实现逐字一致）
+    for a, rel, s_line, e_line, words, _is_hashl in pending:
+        # 形态由 match 自身判定（不引入第二套模式标志）；`#L` 走重钉面累加器。
+        anchors, drifted = ((anchors_h, drifted_h) if _is_hashl
+                            else (anchors_l, drifted_l))
+        target = resolve_cache.get(rel)
+        if target is None:
+            a["verdict"] = "file_missing"
+            drifted.append(a)
+            continue
+        key = str(target)
+        body = files_cache.get(key, [])
+        if s_line > len(body) or (e_line and int(e_line) > len(body)):
+            a["verdict"] = "line_over_eof"
+            a["eof_lines"] = len(body)
+            drifted.append(a)
+            continue
+        # 关键词命中：引用 token 邻域词 × 目标行 ±2 窗口
+        if not words:
+            a["verdict"] = "unchecked"
+            anchors.append(a)
+            continue
+        win = "\n".join(body[max(0, s_line - 3):s_line + 2]).lower()
+        if any(w in win for w in words):
+            a["verdict"] = "ok"
+            anchors.append(a)
+        else:
+            a["verdict"] = "content_drift"
+            a["probe_words"] = words
+            if key not in lower_cache:
+                lower_cache[key] = "\n".join(body).lower()
+            _blob = lower_cache[key]
+            for w in words:
+                _pos = _blob.find(w)
+                if _pos >= 0:
+                    a["nearest_hit"] = "%s:%d" % (Path(rel).name,
+                                                  _blob.count("\n", 0, _pos) + 1)
+                    break
+            # 声明符号的**最近命中行**（规则与 `gk_plan_lint._verify_literal` 逐字一致：
+            # 优先取锚点**之后**的最近命中，否则取全文件最近）⟹ 重钉目标由此而来，可判、可复算。
+            _sym = a.get("declared_symbol")
+            if _sym:
+                _occ = [i for i, t in enumerate(body, 1) if _sym in t]
+                if _occ:
+                    _after = [i for i in _occ if i >= s_line]
+                    a["symbol_hit_line"] = (min(_after) if _after
+                                            else min(_occ, key=lambda i: abs(i - s_line)))
+                    a["symbol_hits_total"] = len(_occ)
+            drifted.append(a)
     # ── 分级（ECC-E98B8F59E750）+ T2 改口径（`ECC-PLAND` §2.3）─────────────────
     #   A2 先例：**另立字段**；`anchors_total`（收敛评估的冻结比对串 `N/M 锚漂移` 的**分母**）
     #   **一个数都不变** —— 分级只是「同一份 drifted 的再切分」，不新增/不删锚。
@@ -2531,11 +2727,22 @@ def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
            and a.get("declared_symbol")]
     _t2 = [a for a in drifted_l if a.get("verdict") == "content_drift"
            and not a.get("declared_symbol")]
+    # B（2026-12-24，用户裁定）：存量冻结表豁免 —— `(doc, ref)` 命中表内的从漂移面剥离到
+    #   `baselined`（仅登记、不计 WARN）；表外条目照常报警。无表/空表 ⟹ 零回归（原行为逐字不变）。
+    _bl = _anchor_baseline_keys(skill_dir)
+    _baselined = []
+    if _bl:
+        _baselined = [a for a in (_t0 + _t1)
+                      if (str(a.get("doc") or ""), str(a.get("ref") or "")) in _bl]
+        _t0 = [a for a in _t0 if (str(a.get("doc") or ""), str(a.get("ref") or "")) not in _bl]
+        _t1 = [a for a in _t1 if (str(a.get("doc") or ""), str(a.get("ref") or "")) not in _bl]
     _drift_core = _t0 + _t1
     result["anchors_total"] = len(anchors_l) + len(drifted_l)
     result["anchors"] = anchors_l
     result["drifted"] = _drift_core
     result["unasserted"] = _t2
+    result["baselined"] = _baselined
+    _bl_tail = f"；另 {len(_baselined)} 条存量已冻结入基线（baselined）" if _baselined else ""
     if result["anchors_total"] == 0:
         result["status"] = "SKIP"
         result["detail"] = "docs/plans 无 path:line 锚引用"
@@ -2543,17 +2750,21 @@ def check_anchor_existence(skill_dir: str, docs_subdir: str = "docs/plans",
         result["status"] = "WARN"
         result["detail"] = (f"{len(_drift_core)}/{result['anchors_total']} 锚漂移"
                             + "（T0 硬断/T1 可重钉；"
-                            + f"另 {len(_t2)} 条无断言 content_drift 入 `unasserted`，不计入漂移）")
+                            + f"另 {len(_t2)} 条无断言 content_drift 入 `unasserted`，不计入漂移"
+                            + _bl_tail + "）")
     else:
         result["status"] = "PASS"
         result["detail"] = (f"{result['anchors_total']} 锚全部命中"
+                            + (f"；{len(_baselined)} 条存量冻结入基线" if _baselined else "")
                             + (f"（{len(_t2)} 条无断言 content_drift 入 `unasserted`）" if _t2 else ""))
     # F2（2026-09-17）：批次入口自动对账 —— 出「待重钉清单」供照改（只读；kill switch 可关）
     if os.environ.get("GK_ANCHOR_REBASE", "") != "0":
         # A2：重钉面 = loose 漂移 **加** `#L` 漂移增量（两者共用上面同一份判据实现）。
         result["rebase_plan"] = anchor_rebase_plan(drifted_l + drifted_h)
     result["tiers"] = {
-        "counts": {"t0": len(_t0), "t1": len(_t1), "t2": len(_t2), "total": len(drifted_l)},
+        "counts": {"t0": len(_t0), "t1": len(_t1), "t2": len(_t2),
+                   "total": len(_t0) + len(_t1) + len(_t2),
+                   "baselined": len(_baselined)},
         "t0": _t0, "t1": _t1, "t2": _t2,
     }
     return result

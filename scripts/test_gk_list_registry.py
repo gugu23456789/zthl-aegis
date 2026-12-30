@@ -22,6 +22,14 @@ def _data() -> dict:
     return json.loads(REG.read_text(encoding="utf-8"))
 
 
+def test_exported_flag_means_really_exported():
+    """`exported` 必须是「随包」而不是「被排除」——两个方向都钉住。"""
+    sys.path.insert(0, str(SCRIPT))
+    import gk_list_registry as lr
+    assert lr._exported("scripts/oss_scrub.py", ROOT) is False, "被排除的文件不得标 exported=true"
+    assert lr._exported("scripts/gk_plan_lint.py", ROOT) is True, "随包文件必须标 exported=true"
+
+
 class TestListRegistry:
     def test_registry_in_sync(self):
         r = subprocess.run(
@@ -68,3 +76,22 @@ class TestListRegistry:
         for e in _data()["entries"]:
             for rel in e["referenced_by"]:
                 assert (ROOT / rel).exists(), f"{e['id']}: referenced_by 不存在 {rel}"
+
+
+def test_tokens_path_matches_regex_path():
+    """2026-12-25（性能）等价臂：`_referenced_by(tokens=…)` 与旧正则路径结果逐字一致。
+
+    `_referenced_by` 的语义 = 词边界匹配 ⟹ 预切标识符集合后的成员判断必须与正则 `search`
+    完全同解（否则登记表的 `referenced_by` 会静默漂移）。
+    """
+    sys.path.insert(0, str(SCRIPT))
+    import gk_list_registry as lr
+    texts = {"a.py": "x = FOO\ny = FOOBAR\nz = FOO_2\n", "test_a.py": "FOO\n", "b.py": "pass\n"}
+    toks = lr._py_tokens(texts)
+    for sym in ("FOO", "FOOBAR", "FOO_2", "MISSING"):
+        old = lr._referenced_by(sym, "scripts/own.py", texts)
+        new = lr._referenced_by(sym, "scripts/own.py", texts, tokens=toks)
+        assert old == new, f"{sym}: tokens 路径 {new} != 正则路径 {old}"
+    # 测试文件不算消费方（两条路径都要排除）
+    assert "scripts/test_a.py" not in lr._referenced_by(
+        "FOO", "scripts/own.py", texts, tokens=toks)

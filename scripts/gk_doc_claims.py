@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-DOCS = ["README.md", "references/state-storage.md", "references/research-408.md"]
+DOCS = ["README.md", "references/runtime-base.md", "references/research-408.md"]
 
 # 关键声明表：needle 必须出现在 doc 中，且代码常量/符号必须与 expect 一致。
 CLAIMS = [
@@ -32,9 +32,9 @@ CLAIMS = [
      "expect": ".satellite-index.jsonl"},
     {"doc": "README.md", "needle": "update_state", "kind": "symbol",
      "target": "gk_json_utils.update_state"},
-    {"doc": "references/state-storage.md", "needle": "INLINE_LEAVES_MAX_PER_KIND",
+    {"doc": "references/runtime-base.md", "needle": "INLINE_LEAVES_MAX_PER_KIND",
      "kind": "const", "target": "gk_satellite.INLINE_LEAVES_MAX_PER_KIND", "expect": 6},
-    {"doc": "references/state-storage.md", "needle": "satellite-index.jsonl",
+    {"doc": "references/runtime-base.md", "needle": "satellite-index.jsonl",
      "kind": "const", "target": "gk_satellite.INDEX_SIDECAR_SUFFIX",
      "expect": ".satellite-index.jsonl"},
     {"doc": "references/research-408.md", "needle": "GK_RESEARCH_FRAME=408",

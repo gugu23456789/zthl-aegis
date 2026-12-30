@@ -61,16 +61,24 @@ def _clone_tree(src, dst) -> None:
     args_out = ["tar", "-C", str(src), "-cf", "-",
                 "--exclude=__pycache__", "--exclude=.pytest_cache", "."]
     try:
-        p_out = subprocess.Popen(args_out, stdout=subprocess.PIPE)
+        p_out = subprocess.Popen(args_out, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except (FileNotFoundError, OSError):
         shutil.copytree(str(src), str(dst))
         return
     p_in = subprocess.Popen(["tar", "-C", str(dst), "-xf", "-"], stdin=p_out.stdout)
     p_out.stdout.close()                      # 让上游收到 SIGPIPE（下游失败时不得卡死）
     rc_in = p_in.wait()
+    err = p_out.stderr.read().decode("utf-8", "replace")
+    p_out.stderr.close()
     rc_out = p_out.wait()
-    if rc_out != 0 or rc_in != 0:
-        raise RuntimeError("tar 克隆失败: out=%r in=%r" % (rc_out, rc_in))
+    # 2026-12-23（并发实测）：多会话并行时，克隆期间别的会话会写 state / 日志 / `_mail`
+    #   ⟹ GNU tar 报 `file changed as we read it` 并返回 1（**内容仍完整**，只是读期被改写）。
+    #   只容忍「stderr **全部**行都属于该告警」的 rc=1；其它任何错误（不可读 / 路径缺失 /
+    #   管道断裂）一律 fail-loud —— 判据不放松，只把并发写噪声与真故障区分开。
+    benign = all((not ln.strip()) or ("file changed as we read it" in ln)
+                 for ln in err.splitlines())
+    if rc_in != 0 or (rc_out != 0 and not (rc_out == 1 and benign)):
+        raise RuntimeError("tar 克隆失败: out=%r in=%r err=%r" % (rc_out, rc_in, err[-400:]))
 
 
 def _sweep_stale_tempdirs(prefix: str = "gk-tamper-", min_age_h: float = 6.0) -> int:
@@ -132,25 +140,31 @@ class TestTamperDocAlign:
         shutil.rmtree(str(cls.copy.parent), ignore_errors=True)
 
     def test_tamper_worktree_roots_route_center(self):
-        """B1: DEV_WORKTREE_ROOTS（route_center 副本）追加 /tmp/evil/ → ⑤+⑦ 检出。"""
+        """B1: DEV_WORKTREE_ROOTS（route_center 副本）从**派生**改回硬编码 /tmp/evil/ → ⑤+⑦ 检出。
+
+        2026-12-23：P2 去硬编码后该常量已是 `_dev_roots()`（无常量元组可追加）⟹ 篡改形态改为
+        「派生 → 硬编码」；锚点缺失即 fail-loud（防测试随实现漂移而静默失效）。
+        """
         p = self.copy / "scripts" / "gk_route_center.py"
         with _mutate(p):
             t = p.read_text(encoding="utf-8")
-            p.write_text(t.replace('"/root/.config/superpowers/worktrees/",',
-                                   '"/root/.config/superpowers/worktrees/",\n    "/tmp/evil/",'),
-                          encoding="utf-8")
+            anchor = "DEV_WORKTREE_ROOTS = _dev_roots()"
+            assert anchor in t, "篡改锚失效（常量形态已变）⟹ 本臂无效"
+            p.write_text(t.replace(anchor, 'DEV_WORKTREE_ROOTS = ("/tmp/evil/",)'),
+                         encoding="utf-8")
             r = _alignment(self.copy)
             assert r["status"] == "WARN"
             assert "DEV_WORKTREE_ROOTS" in r["detail"]
 
     def test_tamper_worktree_roots_state_route(self):
-        """B2: DEV_WORKTREE_ROOTS（state_route 副本）追加 /tmp/evil/ → ⑤ 双副本差分检出。"""
+        """B2: DEV_WORKTREE_ROOTS（state_route 副本）改硬编码 /tmp/evil/ → ⑤ 双副本差分检出。"""
         p = self.copy / "scripts" / "gk_state_route.py"
         with _mutate(p):
             t = p.read_text(encoding="utf-8")
-            p.write_text(t.replace('"/root/.config/superpowers/worktrees/",',
-                                   '"/root/.config/superpowers/worktrees/",\n    "/tmp/evil/",'),
-                          encoding="utf-8")
+            anchor = "DEV_WORKTREE_ROOTS = dev_worktree_roots()"
+            assert anchor in t, "篡改锚失效（常量形态已变）⟹ 本臂无效"
+            p.write_text(t.replace(anchor, 'DEV_WORKTREE_ROOTS = ("/tmp/evil/",)'),
+                         encoding="utf-8")
             r = _alignment(self.copy)
             assert r["status"] == "WARN"
             assert "双副本不一致" in r["detail"]
@@ -170,16 +184,22 @@ class TestTamperDocAlign:
             assert "第三副本" in r["detail"]
 
     def test_tamper_doc_baseline_unsynced(self):
-        """D1: 代码+代码双副本一致改（route_center+state_route 同加 /tmp/evil/）+ 文档基线未改
-        → ⑤ 不报（副本一致）但 ⑦ 文档基线检出（D 层价值点：单靠代码内差分不够）。"""
+        """D1: 代码双副本**一致**地改（都硬编码 /tmp/evil/）+ 文档基线未改
+        → ⑤ 不报（副本一致）但 ⑦ 文档基线检出（D 层价值点：单靠代码内差分不够）。
+
+        2026-12-23：常量已派生 ⟹ 篡改形态改为「派生 → 硬编码」（锚缺失即 fail-loud）。
+        """
         p1 = self.copy / "scripts" / "gk_route_center.py"
         p2 = self.copy / "scripts" / "gk_state_route.py"
-        evil = '"/root/.config/superpowers/worktrees/",\n    "/tmp/evil/",'
+        a1 = "DEV_WORKTREE_ROOTS = _dev_roots()"
+        a2 = "DEV_WORKTREE_ROOTS = dev_worktree_roots()"
+        evil = 'DEV_WORKTREE_ROOTS = ("/tmp/evil/",)'
         with _mutate(p1), _mutate(p2):
-            t1 = p1.read_text(encoding="utf-8").replace('"/root/.config/superpowers/worktrees/",', evil)
-            t2 = p2.read_text(encoding="utf-8").replace('"/root/.config/superpowers/worktrees/",', evil)
-            p1.write_text(t1, encoding="utf-8")
-            p2.write_text(t2, encoding="utf-8")
+            t1 = p1.read_text(encoding="utf-8")
+            t2 = p2.read_text(encoding="utf-8")
+            assert a1 in t1 and a2 in t2, "篡改锚失效（常量形态已变）⟹ 本臂无效"
+            p1.write_text(t1.replace(a1, evil), encoding="utf-8")
+            p2.write_text(t2.replace(a2, evil), encoding="utf-8")
             r = _alignment(self.copy)
             assert r["status"] == "WARN"
             assert "偏离文档基线" in r["detail"]  # ⑦ 生效；⑤ 不应触发
@@ -218,25 +238,41 @@ class TestTamperDocAlign:
             assert "SEARCH_DIRS" in r["detail"]
 
     def test_tamper_code_and_doc_git_ring(self):
-        """D2（诚实边界实证）: 代码双副本 + 文档基线三方一致改 → 本地静态不可检（doc-align PASS）
-        → 外环 = git tracked 状态：改的是 tracked 文件 → 仓库 status 非空（git 环兜底）。"""
+        """D2（诚实边界实证）: 代码 + 文档基线一致改 → 本地静态不可检（doc-align PASS）
+        → 外环 = git tracked 状态：改的是 tracked 文件 → 仓库 status 非空（git 环兜底）。
+
+        2026-12-30（锚点更新）：原锚 /root/.config/superpowers/worktrees/ 自白名单下沉
+        （gk_host_paths 单源，2026-11-18）后已不在 gk_route_center / gk_state_route，文档也不
+        承载 ⟹ 替换全落 no-op（公开 CI 实测 git status 空＝假红）。改钉两侧都仍在的 SEARCH_DIRS
+        末项 {user}/.codex/docs/plans/（代码字面量 + 文档基线行）；判据不变。
+        """
         p1 = self.copy / "scripts" / "gk_route_center.py"
-        p2 = self.copy / "scripts" / "gk_state_route.py"
         d = self.copy / "references" / "meta-routing-protocol.md"
-        evil = '"/root/.config/superpowers/worktrees/",\n    "/tmp/evil/",'
-        evil_doc = "`<home>/.trae/worktrees/`, `c:/users/hp/.trae/worktrees/`, `/root/.config/superpowers/worktrees/`, `/tmp/evil/`"
-        with _mutate(p1), _mutate(p2), _mutate(d):
-            t1 = p1.read_text(encoding="utf-8").replace('"/root/.config/superpowers/worktrees/",', evil)
-            t2 = p2.read_text(encoding="utf-8").replace('"/root/.config/superpowers/worktrees/",', evil)
+        code_anchor = '    "{user}/.codex/docs/plans/",'
+        tick = chr(96)
+        doc_anchor = tick + '{user}/.codex/docs/plans/' + tick
+        # linked worktree 的 .git 是指向主树的**指针文件** ⟹ 在副本里 status 会判主树（判错树）。
+        #   副本内就地建独立仓库，让 git 环针对**副本**本身；CI（checkout，.git 是目录）跳过此步。
+        if not (self.copy / ".git").is_dir():
+            gf = self.copy / ".git"
+            if gf.exists():
+                gf.unlink()
+            subprocess.run(["git", "init", "-q", str(self.copy)], check=True, timeout=60)
+            subprocess.run(["git", "-C", str(self.copy), "add", "-A"], check=True, timeout=180)
+            subprocess.run(["git", "-C", str(self.copy), "-c", "user.name=t",
+                            "-c", "user.email=t@t", "commit", "-qm", "base"],
+                           check=True, timeout=120)
+        with _mutate(p1), _mutate(d):
+            orig1 = p1.read_text(encoding="utf-8")
+            t1 = orig1.replace(code_anchor, code_anchor + '\n    "/tmp/evil/",', 1)
+            assert t1 != orig1, "代码锚点失效（测试无效）"
             p1.write_text(t1, encoding="utf-8")
-            p2.write_text(t2, encoding="utf-8")
-            mt = d.read_text(encoding="utf-8").replace(
-                "`<home>/.trae/worktrees/`, `c:/users/hp/.trae/worktrees/`, `/root/.config/superpowers/worktrees/`",
-                evil_doc)
+            origd = d.read_text(encoding="utf-8")
+            mt = origd.replace(doc_anchor, doc_anchor + "、" + tick + "/tmp/evil/" + tick, 1)
+            assert mt != origd, "文档锚点失效（测试无效）"
             d.write_text(mt, encoding="utf-8")
             r = _alignment(self.copy)
             assert r["status"] == "PASS", "代码+文档同改 → 本地静态层应诚实 PASS（边界）"
-            # git 环：篡改的是 tracked 文件 → 有 diff（copytree 继承 .git，含真实未提交改动亦为非空）
             st = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.copy),
                                 capture_output=True, text=True, encoding="utf-8",
                                 errors="replace", timeout=15)

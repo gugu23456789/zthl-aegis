@@ -17,7 +17,7 @@ def test_broken_relative_link_fails(tmp_path):
     import gk_doc_claims as C
     (tmp_path / "references").mkdir()
     (tmp_path / "README.md").write_text("[x](missing.md)\n", encoding="utf-8")
-    (tmp_path / "references" / "state-storage.md").write_text("", encoding="utf-8")
+    (tmp_path / "references" / "runtime-base.md").write_text("", encoding="utf-8")
     (tmp_path / "references" / "research-408.md").write_text("", encoding="utf-8")
     issues = C._check_links(tmp_path)
     assert any(i["claim"] == "missing.md" for i in issues), issues

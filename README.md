@@ -6,8 +6,16 @@
 
 ---
 
-面向 AI 辅助软件工程的**确定性治理层**。它把「agent 说做完了」变成一组**第三方可复跑**的检查：
-每一次阶段推进、编辑、派发与裁决，都由一个命令行工具把关，并写下**带签名、可回放**的记录。
+**Agent 运行时的可信执行与可验证治理层**。它为 agent 的每一次编辑、派发、裁决与发布提供
+确定性门禁、可验证证据链与可复现评测协议 —— 不是相信模型自述「做完了」，而是**重跑即证**：
+
+- **可信执行**：工具调用与阶段推进在门禁内发生（编辑预算 / 权限路由 / 准入与合并闸）；
+  状态写入原子、校验和可验、崩溃安全。
+- **可验证治理**：每次裁决落成带 `evidence_id` 的封套与脱敏审计日志，可按 `request_id` 回查、
+  校验状态完整性、复算导出面 —— 第三方可独立复核。
+- **可复现评测**：六套性能基准、红队向量、审计署与前沿风险评测（失控 / 欺骗 / 操纵）共用
+  同一测量协议，产出带离散度的系统性量化报告
+  （[评测框架](references/frontier-risk-framework.md)）。
 
 本仓是公开发布通道。文档索引见 [`references/README.md`](references/README.md)，所有导出的文档都由它链接。
 
@@ -60,6 +68,11 @@
 - **审计与 finding**：缺陷带 id、关闭判据与证据链登记；关闭必须引用工具可验证的来源。
 - **状态压缩**：长寿命 state 拆成小的元数据头 + append-only 卫星片，每片单写者、读侧做并集。
 - **交叉审查**：评审与计划质询走受约束的子代理通道（token/条数预算），而不是不受约束的对话调用。
+- **发版节奏**：领先公开发布包的提交数达阈值（默认 100，逾期 150）时在自检里提醒排期发版，
+  并给出一句话主题；计数与主题都来自发布账本与提交记录，不靠手记
+  （[delivery-pipeline.md](references/delivery-pipeline.md)）。
+- **会话间信箱**：`gatekeeper-cli.sh mail <args>` 是跨会话 mailbox（投递/收取带 id 的消息，
+  不写主 state、不触发门禁）；协议见 [runtime-base.md](references/runtime-base.md) §8。
 
 ### 计划质询与收敛（简述）
 
@@ -69,7 +82,7 @@
 - **MoA 聚合**：对六臂结果做去重、加权与裁决，输出可执行修正集；聚合结果带污染 provenance，
   不可验证的折扣按未调整口径报告。
 - **可复跑证据**：轮次结果落盘（ledger/HTML），由文档门与发布预检守护漂移。
-- 机制正本：[收敛评估器](references/convergence-evaluator.md) ·
+- 机制正本：[收敛评估器](references/review-defense.md) ·
   [MoA provenance](references/oss-moa-phase-provenance.md)。
 
 ### 元数据路由（DAG）
@@ -98,14 +111,21 @@ flowchart LR
 
 ### 目录结构
 
+<!-- GK-LAYOUT:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
 | 路径 | 用途 |
-|---|---|
+|:--|:--|
 | `gatekeeper-cli.sh` | 确定性 CLI：state、门禁、审计、评审、finding、cron |
 | `scripts/` | CLI 背后的 Python 模块（每个都有配对的 `test_*.py`） |
 | `references/` | 按需加载的协议与阶段参考；索引见 [`references/README.md`](references/README.md) |
+| `gk_sdk/` | 公开 SDK：`gk-sdk/1` 契约的进程内入口 `Client`（stdlib only，不打包、不写 state） |
+| `schema/` | 机器可读契约（`gk-sdk-1.json` 是动词单源，CLI 侧另有 `sdk-gap` 门对齐） |
+| `examples/` | 最小参考客户端与夹具（`sdk_quickstart.py`） |
 | `monitor-schemas/` | monitor 输出的 schema |
 | `assets/`、`zthl/` | 运行时资产与可选的 harness 集成 |
 | `install.sh`、`uninstall.sh` | 非破坏安装到 `.trae/skills/` |
+
+> 本表由 `gk_docgen_facts.py` 生成，单一事实源 = `references/selfdoc-layout.json`；公开顶层路径未登记 ⟹ `check` 判红。
+<!-- GK-LAYOUT:END -->
 
 ### 支持的插件（加载安全网）
 
@@ -168,7 +188,7 @@ SPZ 工具链中的 `spz2glb`（3D 资产转换与 glTF/GLB 管线，含浏览�
 | CI / 构建 | CI 红、workflow 变更、WASM 构建失败 | `scripts/ci_smoke.sh`、`ci-diagnose`、`pre-check wasm` |
 | 密钥 / 签名 | 泄露、替换、过期、签发面篡改 | 密钥完整性校验 + Ed25519 验签 |
 | 状态完整性 | 篡改、并发读-改-写、半写 | `gk_json_utils.state_lock` + checksum + 单一写入口 |
-| 经济 / 额度 | 编辑配额、提额、熵、申诉、信用分 | `gk_budget_ledger` + `gk_credit_ledger`（[正本](references/credit-economy.md)）+ `gk_gate_entropy` + `gk_gate_appeal` |
+| 经济 / 额度 | 编辑配额、提额、熵、申诉、信用分 | `gk_budget_ledger` + `gk_credit_ledger`（[正本](references/economy.md)）+ `gk_gate_entropy` + `gk_gate_appeal` |
 | 审计 / 红队 | 治理面缺陷 | `audit --red` + `RED-*` 站 |
 | 收敛早停（A8/RCA） | 迭代审查空转（分数不涨 / `μ` 不降） | `gk_convergence_evaluator.py` + `pre-check convergence` |
 
@@ -179,7 +199,7 @@ SPZ 工具链中的 `spz2glb`（3D 资产转换与 glTF/GLB 管线，含浏览�
 **为什么显式建模**：把水面下的经济流动搬到水面上，才能定价、分期、化债；在系统里就是
 **把隐式状态变成可对账的显式账本**——跑得越快越需要它，否则「跑出来的债」只会以静默失败和
 额度透支的形式出现（表外负债 ↔ 隐式状态 / 化债 ↔ 技术债的对账，见
-[credit-economy.md §0](references/credit-economy.md)）。
+[economy.md §0](references/economy.md)）。
 
 ### 环境要求
 
@@ -214,7 +234,7 @@ bash uninstall.sh    # 只删 install.sh 记在 .spz-manifest 里的内容
 fail-closed。只增删指向本技能 wrapper 的条目，你自己的钩子条目原样保留。
 
 完整契约（输入/退出码/门禁清单/「蓝色大肥鱼」跨平台门禁族/安装回滚/业界对照）见
-[`references/oss-hooks.md`](references/oss-hooks.md)。
+[`references/runtime-base.md`](references/runtime-base.md)。
 
 ```bash
 bash install.sh --no-hooks                       # 只复制，不动 hooks.json
@@ -233,23 +253,56 @@ bash gatekeeper-cli.sh audit --state            # state 审计（把 audit_state
 bash gatekeeper-cli.sh doc-align                # 文档/代码漂移检查
 ```
 
+### SDK（gk-sdk/1）
+
+仓内同时提供**确定性 SDK 契约**（`schema/gk-sdk-1.json`，<!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> 个 read/evaluate/propose 动词；
+**不含 execute 级**、不写 state、不绕过门禁）：Python 进程内调用经 `gk_sdk.Client`，也可经
+MCP stdio 桥 `scripts/gk_sdk_mcp_bridge.py` 暴露为 `gk_*` 工具。
+
+```bash
+python3 examples/sdk_quickstart.py                            # 最小参考客户端（3 个只读动词）
+python3 scripts/gk_sdk_mcp_bridge.py --list-tools --json      # <!-- GK-AUTO:sdk_verbs -->19<!-- /GK-AUTO --> 个 MCP 工具面（schema 派生）
+```
+
+使用说明（动词表 / 封套与错误码 / 调用审计与证据回查 / MCP 桥与宿主接入）：[`references/gk-sdk-usage.md`](references/gk-sdk-usage.md)。
+
+### 项目事实（自动生成）
+
+<!-- GK-SELFDOC:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| 事实 | 值 | 来源（可复算） |
+|:--|:--|:--|
+| CLI 命令数 | 53（清单见下行；单一事实源 = `references/cli-protocol.md`） | `gatekeeper-cli.sh` 的 `^_CMD_REG[` 键 |
+| CLI 命令清单 | `achievements`、`adjudicate`、`advance`、`anchor-rebase`、`appeal`、`apply-worktree`、`attribution`、`audit`、`balance`、`calibrate`、`check-changes`、`ci-diagnose`、`ci-status`、`commit`、`context`、`cron`、`discover`、`doc-align`、`docgen`、`ember`、`escalate`、`finding`、`guard-edit`、`help`、`mail`、`migrate`、`moa-aggregate`、`model-probe`、`monitor`、`node-guard`、`paper-review`、`phase-probe`、`plan-lint`、`plan-refinement`、`pr-score`、`pre-check`、`pre-tool-check`、`project-register`、`push`、`reflect`、`release-check`、`replay`、`resolve`、`search`、`self-check`、`set-key`、`stage-detail`、`state`、`state-patch`、`swe-rb`、`t-star`、`trace`、`workers` | 同上（新增/改名自动出现） |
+| 自检检查函数 | 45 | `gk_self_check.py` 的 `def check_*` |
+| SDK verbs | 19 | `schema/gk-sdk-1.json` |
+| 红队站点 | 16 | `gk_chain.py` 的 `Step("RED-*")` |
+| 测试入口 | `bash scripts/_accept_cli.sh` | 验收门（推荐）；`python -m pytest` 仅供调试 |
+
+> 本表由 `gk_docgen_facts.py` 生成；值/清单漂移 ⟹ `check` 判红。
+<!-- GK-SELFDOC:END -->
+
 ### 一键斜杠命令
 
 下列命令是**可选**的薄壳：每个都委托给 `gatekeeper-cli.sh`（或 `scripts/gk_chain.py`，后者本身只驱动
 `advance`），**没有一个**重新实现门禁或证据采集器。它们位于仓外的用户级技能目录（`~/.trae/skills/gk-*`），
 `install.sh` **不会**安装；没有它们时，直接跑最后一列的等价命令即可。
 
-| 命令 | 作用 | CLI 等价 |
-|---|---|---|
+<!-- GK-CHAINS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
+| 一键链 | 做什么 | CLI 等价 |
+|:--|:--|:--|
 | `/gk-chain` | 跑序列链：`run standing\|audit\|red`，支持 `--only`、`--from/--to`、`--dry-run` | `python3 scripts/gk_chain.py run <chain> [flags]` |
-| `/gk-audit` | 审计署：先 `plan_lint`，再逐站审计序列或 `audit --all` | `scripts/gk_chain.py run audit` / `gatekeeper-cli.sh audit --all` |
+| `/gk-audit` | 审计署：先 `plan_lint`，再逐站审计序列或 `audit --all` | `python3 scripts/gk_chain.py run audit` |
 | `/gk-red` | 红队序列：16 个 `RED-*` 站，可逐站组合 | `python3 scripts/gk_chain.py run red [--only ...]` |
-| `/gk-refine` | 计划质询：`plan_lint` → 六臂 → MoA 聚合/HTML | `gatekeeper-cli.sh plan-refinement <plan> --task "<task>"` |
-| `/gk-accept` | 验收：受影响子集或全量回归（`scripts/_accept_cli.sh`） | `bash scripts/_accept_cli.sh` |
-| `/gk-finding` | finding 台账：`dup-check` / `register` / `verify` / `close` / `status` | `gatekeeper-cli.sh finding <sub> ...` |
-| `/gk-status` | 只读总览：阶段、预算、信用分（仅观测）、未审债、finding、worktree | `gatekeeper-cli.sh state` + `apply-worktree --reclaim`（dry-run） |
-| `/gk-selfcheck` | 环境自检：state 完整性、provider、图基线、子代理环境 | `gatekeeper-cli.sh self-check` |
-| `/gk-doc` | 文档同步：`docgen --check` → `docgen` → `doc-align` | `gatekeeper-cli.sh docgen --check` / `doc-align` |
+| `/gk-refine` | 计划质询：`plan_lint` → 六臂 → MoA 聚合/HTML | `bash gatekeeper-cli.sh plan-refinement <plan> --task-from-plan --run --chain` |
+| `/gk-accept` | 验收：受影响子集或全量回归 | `bash scripts/_accept_cli.sh` |
+| `/gk-finding` | finding 台账：`dup-check` / `register` / `verify` / `close` / `status` | `bash gatekeeper-cli.sh finding <sub> ...` |
+| `/gk-status` | 只读总览：阶段、预算、未审债、finding、worktree | `bash gatekeeper-cli.sh state` |
+| `/gk-selfcheck` | 环境自检：state 完整性、provider、图基线、子代理环境 | `bash gatekeeper-cli.sh self-check` |
+| `/gk-doc` | 文档同步：`docgen --check` → `docgen` → `doc-align` | `bash gatekeeper-cli.sh docgen --check` |
+| `/gk-bench` | 基准/测量链：采六套 bench → 滚基线 → `measurements.json` → 事实块 → 覆盖矩阵 → 复检（含红队向量 / SDK 契约 / 论文事实包） | `python3 scripts/gk_measure_collect.py --sync` |
+
+> 本表由 `gk_docgen_facts.py` 生成，单一事实源 = `references/oneclick-chains.json`；CLI 命令 / 链名 / 脚本任一悬空 ⟹ `gk_docgen_facts.py check` 判红。
+<!-- GK-CHAINS:END -->
 
 命令在运行时解析技能根，不写死用户路径：
 
@@ -311,7 +364,7 @@ GATEKEEPER_KEY_FILE=/run/secrets/ds_key          # 显式指定 key 文件（CI 
 模型默认值是代码常量（见 `gatekeeper-cli.sh` 顶部的 `DS_*` / `MIMO_*` 块），只能通过上述环境变量覆盖；
 本仓不下载任何模型权重。
 
-**自检 / doctor**：`gatekeeper-cli.sh self-check` 是医生入口（30+ 项：state/校验和、HMAC、API key
+**自检 / doctor**：`gatekeeper-cli.sh self-check` 是医生入口（<!-- GK-AUTO:selfcheck_checks -->45<!-- /GK-AUTO --> 项：state/校验和、HMAC、API key
 存在性与 provider 可达性、GitNexus 基线与版本/延迟、`hooks.json` 注册状态、模型/端点/env 值校验、
 沙箱包装器状态、cron tick 新鲜度与逾期作业、租户安全、评审覆盖）。WARN 不改退出码，FAIL 改。
 
@@ -347,7 +400,9 @@ python scripts/gk_audit_outcome.py sweep --state .gatekeeper.state \
 ### 测试
 
 ```bash
-python -m pytest scripts/ -q
+bash scripts/_accept_cli.sh                              # 验收门：受影响子集 / 全量回归（推荐入口）
+bash scripts/_accept_cli.sh scripts/test_gk_sdk_docs.py  # 单套件
+python -m pytest scripts/ -q                             # 仅供调试，不替代验收门
 ```
 
 测试是红先的：修复必须带一个在上一提交上会失败的测试。性能敏感套件（WASM、长上下文探针）
@@ -364,6 +419,7 @@ python scripts/gk_doc_release.py --strict
 - 仓内不存凭据；`.keys/` 与环境文件被忽略。
 - CLI 从环境读 API key（`GATEKEEPER_API_KEY` / `DEEPSEEK_API_KEY`），无 key 时降级为本地零 API 的 monitor 模式。
 - state、计划备份、生成报告、评审缓存均被 git ignore；只跟踪代码、参考与测试。
+- **协议不变量与机制登记**（改动前后各一次）：`python3 scripts/gk_protocol_model.py check` 穷举票据状态机 8 态（I1–I6，输出最短反例轨迹）；`python3 scripts/gk_mechanism_autogen.py --dry-run` 检查新增 `scripts/gk_*.py` 是否已登记机制。两者都是合并/发版前置闸的硬项 —— 没登记就合并不动，不是靠人自觉。
 - 漏洞报告：见 [`SECURITY.md`](SECURITY.md)（请走私报，不要开公开 issue）。
 
 ### 贡献
@@ -460,9 +516,9 @@ hook 写类门禁 + 凭据面分离）。
 | 安装钩子同步 | `gk_hook_manage.py sync` | 判漂移→改→回读校验；无漂移零写入；`safe` 面覆盖原生写与 MCP 写形态 |
 | 写入落盘校验 | `gk_edit_verify` | sha256 / 锚点 / 行号回读比对，防「改了但没落盘」 |
 | 恶意代码模式 | `gk_threat_patterns` + Gate R0.19 | 单一模式源；EDIT 载荷范围内外同判 |
-| 信用分账本 | `gk_credit_ledger` / `credit-ledger.jsonl` | 旁挂 append-only + 封印；非对称定价（`success +5` / `fail −15` / `overspend −10` / `exempt −1`）；跨会话 `score = Σdelta`；**只读观测**，无门禁消费（见 [credit-economy.md](references/credit-economy.md)） |
+| 信用分账本 | `gk_credit_ledger` / `credit-ledger.jsonl` | 旁挂 append-only + 封印；非对称定价（`success +5` / `fail −15` / `overspend −10` / `exempt −1`）；跨会话 `score = Σdelta`；**只读观测**，无门禁消费（见 [economy.md](references/economy.md)） |
 | 非交互凭据闸 | hook Gate R0.20 | `git push` 指向 https remote、命令内未声明 `GIT_TERMINAL_PROMPT=0` 且无 credential.helper ⟹ **BLOCK**（防宿主登录弹窗）；SSH remote / 已配 helper / 显式非交互放行 |
 | SARIF 输出 | `gk_sarif.py` | 静态结果归一为 SARIF 2.1.0，`--gate` 让 error 级真实失败 |
 | 相位探针（私仓） | `phase-probe` | 公开包返回 `PLUGIN_NOT_SHIPPED`；统计与臂设计不随公开包 |
-
+| 发版节奏 | `gk_release_cadence` · `docs/oss/release-line.json` | 领先公开发布包提交数 ≥100（`OVERDUE` ≥150）⟹ 自检 WARN 提醒；主题由 commit 类型与触碰面确定性生成；`--check` 退出码 1/2 |
 | 外部归档同步 | `gk_zenodo_sync` | 存档预检 + Concept DOI 解析，解析不到不发包 |

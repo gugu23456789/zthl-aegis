@@ -162,8 +162,10 @@ def test_tests_cache_disabled_by_ttl_zero(tmp_path, monkeypatch):
     SC.check_tests(str(tmp_path))
     monkeypatch.setenv("GK_SELFCHECK_TESTS_TTL", "0")
     monkeypatch.setattr(SC.subprocess, "run", _boom)
-    with pytest.raises(AssertionError):
-        SC.check_tests(str(tmp_path))   # 关缓存 ⟹ 必须真跑（子进程被 _boom 拦下）
+    # 关缓存 ⟹ 必须真跑（子进程被 _boom 拦下）。单项隔离包装后直接调用也 **fail-loud**
+    # （异常降级为本项 FAIL，不再向外抛）⟹ 判据看 status/detail，而不是 pytest.raises。
+    r = SC.check_tests(str(tmp_path))
+    assert r["status"] == "FAIL" and "check crashed" in r.get("detail", ""), r
 
 
 def test_tests_full_mode_selects_all_files(tmp_path, monkeypatch):

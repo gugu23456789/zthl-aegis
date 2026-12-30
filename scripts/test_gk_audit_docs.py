@@ -103,11 +103,10 @@ class TestDocsChecks:
     def test_cli_style_json(self):
         r = _run_cli_style()
         assert "docs_checks" in r and "summary" in r
-        # C1-C3 各 1 + C4 展开 3 + C5 分类学 1 + C6 回写对齐 1 + C7 模板登记 1 + C8 事实块 1 = 10
-        # （2026-11-13 合并：master 的「模板登记」与本分支的「事实块」编号撞车 ⟹ 两者都保留，
-        #  模板登记 = C7、事实块顺延 = C8；缺任一即回到假绿）
-        assert r["summary"]["total"] == 10
-        assert 4 <= r["summary"]["matches"] <= 10
+        # C1-C3 各 1 + C4 展开 3 + C5 分类学 1 + C6 回写对齐 1 + C7 模板登记 1 + C8 事实块 1
+        # + C9 机制正本 1 = 11（2026-12-23 C9：GK-MECH 进审计面，防机制正本漂移假绿）
+        assert r["summary"]["total"] == 11
+        assert 4 <= r["summary"]["matches"] <= 11
         assert "skipped" in r["summary"], "摘要缺 skipped ⟹ 有意跳过会冒充绿（假绿）"
 
 
@@ -140,6 +139,25 @@ class TestFactsBlockInAudit:
         s = gad._summarize([{"match": True}, {"match": True, "skipped": True},
                             {"match": False}])
         assert (s["total"], s["matches"], s["skipped"], s["failures"]) == (3, 1, 1, 1), s
+
+    def test_audit_covers_mechanism_docs(self):
+        """C9：GK-MECH 机制正本块必须在审计面里，且现网为 PASS。"""
+        r = gad.check_docs(SKILL_DIR)
+        c = next((c for c in r["docs_checks"]
+                  if "GK-MECH" in str(c.get("check"))), None)
+        assert c is not None, "审计面缺「机制正本」检查 ⟹ 机制漂移时 audit 仍报绿"
+        assert c["match"] is True, c
+
+    def test_mechanism_drift_turns_audit_red(self, monkeypatch):
+        """接线臂：机制正本闸报 FAIL ⟹ 审计必须转红（不得吞掉）。"""
+        import gk_mechanism_docs as md
+
+        monkeypatch.setattr(md, "check",
+                            lambda *a, **k: {"ok": False, "issues": ["注入的机制漂移"]})
+        r = gad.check_docs(SKILL_DIR)
+        c = next(c for c in r["docs_checks"] if "GK-MECH" in str(c.get("check")))
+        assert c["match"] is False, c
+        assert r["summary"]["failures"] >= 1, r["summary"]
 
 
 class TestC2NotVacuous:

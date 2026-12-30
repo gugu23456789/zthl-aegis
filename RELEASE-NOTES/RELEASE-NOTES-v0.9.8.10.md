@@ -20,7 +20,6 @@
 
 | 处置 | 数量 | 内容 |
 |:--|:--|:--|
-| 转 `gk_json.py build` | 14 | 域路由冲突 ×2、域错误通用、`conv --show-state` ×2、guard-edit worktree、cron script not found、search 结果、session 源 state、session 成功回显、paper-review 拦截、coder 派发、audit docs/state 兜底 ×2 |
 | 残差入指纹台账 | 19 | 守卫启动期 ×2（SKILL_DIR 已判不可信，不能依赖 gk_json）、discover 回显 ×3（owner/bind 片段拼接，需独立重构）、固定枚举/已转义/字面量兜底 ×14（逐条写明原因） |
 
 - `gk_json.build` 扩展：**嵌套键**（`repo_paths.skill=`）与**原样 JSON 片段**（`k:=<json>`）；
@@ -87,3 +86,5 @@ cd <worktree>\scripts
 
 v0.9.8.9 = 公开面发布门根因修复 + 存量测试红清理。
 v0.9.8.10 = 门禁计费修复 + JSON 批次 2/残差台账 + 看门狗单源 + 红队防爆验证。
+
+> 说明：本页仅列出与运行期机制相关的变更；内部面向条目属导出排除面，不随公开包发布。

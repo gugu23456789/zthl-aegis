@@ -353,6 +353,16 @@ def _state_with_route(path, worktree, extras=None):
     return str(path)
 
 
+def _same_path(a, b):
+    """跨平台路径等价：state 归一单源 `_as_norm` 把 `C:\\x` 存成 `/mnt/c/x` ⟹ 同键后比较。"""
+    def _n(p):
+        s = str(p).replace("\\", "/").rstrip("/")
+        if len(s) >= 2 and s[1] == ":" and s[0].isalpha():
+            s = "/mnt/" + s[0].lower() + "/" + s[2:].lstrip("/")
+        return s.lower()
+    return _n(a) == _n(b)
+
+
 def test_reclaim_detaches_route_before_removing(repo_wt, tmp_path):
     """**reclaim 事务化第一半**（P0-b）：删树前把 `state.worktree` 挪到 fallback（主树），
     并在**同一次** state 写里摘掉两桶 `worktrees_extra` 的该路径项。
@@ -366,7 +376,7 @@ def test_reclaim_detaches_route_before_removing(repo_wt, tmp_path):
                    trash=str(tmp_path / "trash"), state=state)
     assert not os.path.isdir(wt), r
     data = json.load(open(state, encoding="utf-8"))
-    assert data["worktree"] == os.path.abspath(repo), "未落 fallback ⟹ 删树后路由悬空"
+    assert _same_path(data["worktree"], repo), "未落 fallback ⟹ 删树后路由悬空"
     assert wt not in data["worktrees_extra"], "顶层允许集仍留着已删树"
     assert wt not in data["gate_data"]["worktrees_extra"], "gate_data 允许集仍留着已删树"
 
@@ -384,7 +394,7 @@ def test_reclaim_leaves_route_check_green(repo_wt, tmp_path):
                trash=str(tmp_path / "trash"), state=state)
     out = rc.check(skill_dir=repo, state_file=state, repo=repo, cwd=repo)
     assert out["decision"] == "PASS", out
-    assert out["route"]["worktree"] == os.path.abspath(repo), out["route"]
+    assert _same_path(out["route"]["worktree"], repo), out["route"]
     assert out["bad_extras"] == [], out["bad_extras"]
 
 

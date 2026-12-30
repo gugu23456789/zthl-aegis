@@ -9,6 +9,7 @@
   ``state --watch --compare .zthl/watch/win.json``     # 与另一侧快照比对 ⟹ divergences[]
 
 边界（本命令的 "gate"）：读 = 不进 `.trae-cn/`、`AppData/Roaming/Trae CN/`、`.keys/`（约束 M）；
+对侧 = 腾讯 WorkBuddy `~/.workbuddy`（`--cross-side` 才看，深度 ≤3，私有区按名单挡）；
 写 = 只允许 `<skill_dir>/.zthl/watch/**` 或 `~/.trae/watch/**`，其余 `SAVE_PATH_NOT_ALLOWED`（exit 2）；
 输出 = 身份字面量默认脱敏为 `<user>`，`--reveal` 才全文。
 
@@ -47,6 +48,25 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", ".pytest_cache", ".venv", "v
              "subagent", ".gitnexus", ".gitnexus-store", ".graphify", ".pytest-tmp"}
 # 读取边界（约束 M）：Trae 内部目录一律不进入（越界读会触发 IDE 报错/崩溃）
 BLOCKED_DIR_MARKERS = (".trae-cn", "appdata/roaming/trae cn", "appdata\\roaming\\trae cn")
+
+# ── 对侧（2026-12-24 更正）：现行是腾讯 WorkBuddy `~/.workbuddy` ────────────────
+# 实测：`.workbuddy` 当日仍在写（13 万文件）；`.codebuddy` 最后写入 2026-11-02、
+# `.codex` 2026-07-07 均为遗留。旧实现写死旧路径 ⟹ `--cross-side` 实际在看死目录。
+BUDDY_ROOT = ".workbuddy"
+BUDDY_LEGACY_ROOTS = (".codebuddy", ".codex")
+# 对侧私有区：连文件名都不进快照（路径本身即信息）
+BUDDY_DENY_DIRS = frozenset((
+    "auth", "security", "memory", "sessions", "logs", "audit-log", "local_storage",
+    "blobs", "storage", "file-history", "clipboard-images", "local-models", "models",
+    "binaries", "native-runtimes", "plugins", "extensions", "pending-telemetry",
+    "product-snapshots", "space-history", "skills-marketplace", ".workbuddy-sqlite-migrations",
+    "knowledge-file-fingerprints", "knowledge-upload-tmp",
+))
+BUDDY_DENY_NAMES = frozenset((
+    "keyblob", "IDENTITY.md", "SOUL.md", "MEMORY.md", "USER.md",
+    "agent-im-bindings.json", "settings.json", "mcp.json", "models.json",
+))
+BUDDY_DENY_PREFIX = ("knowledge-",)
 SCRATCH_GLOBS = (".mk_*.py", ".fix_*.py", ".extract_*.py", ".probe_*.py", ".gen_*.py",
                  ".patch_*.py", ".mk_*.sh", ".fix_*.sh")
 ARTIFACT_SUFFIX = (".jsonl", ".json", ".lock", ".tmp", ".bak", ".seal", ".sig")
@@ -365,13 +385,40 @@ def _identity_fields():
     }
 
 
+def _buddy_blocked(rel) -> bool:
+    """对侧私有区判定（按相对路径的目录段/文件名，不做子串匹配）。"""
+    parts = str(rel or "").replace("\\", "/").split("/")
+    if not parts or not parts[0]:
+        return True
+    for seg in parts[:-1]:
+        if seg in BUDDY_DENY_DIRS or seg.startswith(BUDDY_DENY_PREFIX):
+            return True
+    name = parts[-1]
+    if name in BUDDY_DENY_NAMES or name.startswith(BUDDY_DENY_PREFIX):
+        return True
+    return name.endswith((".db", ".db-wal", ".db-shm", ".pem", ".key"))
+
+
 def _buddy(hours, limit=10):
+    """对侧只读快照：只看「最近动过什么」，私有区一律不进。
+
+    对侧 = 腾讯 **WorkBuddy**（`~/.workbuddy`）；`~/.codebuddy` / `~/.codex` 为遗留
+    路径（实测最后写入 2026-11-02 / 2026-07-07），仅 `GK_WATCH_LEGACY_BUDDY=1` 时纳入。
+    深度 ≤3、`limit` 单次上限 200；`denied` 回显被挡的规则名，供审计对账。
+    """
     home = os.path.expanduser("~")
-    roots = [c for c in (os.path.join(home, ".codebuddy"), os.path.join(home, ".codex"))
-             if os.path.isdir(c)]
+    roots = [p for p in (os.path.join(home, BUDDY_ROOT),) if os.path.isdir(p)]
+    legacy = [p for p in (os.path.join(home, d) for d in BUDDY_LEGACY_ROOTS)
+              if os.path.isdir(p)]
+    if os.environ.get("GK_WATCH_LEGACY_BUDDY") == "1":
+        roots += legacy
     if not roots:
-        return {"roots": [], "recent": []}
-    return {"roots": roots, "recent": _walk_files(roots, time.time() - hours * 3600, limit)}
+        return {"roots": [], "legacy": legacy, "recent": [], "denied": sorted(BUDDY_DENY_DIRS)}
+    hits = _walk_files(roots, time.time() - hours * 3600, min(int(limit), 200), depth=3)
+    recent = [h for h in hits if not _buddy_blocked(h.get("path", ""))]
+    return {"roots": roots, "legacy": legacy, "recent": recent,
+            "denied": sorted(BUDDY_DENY_DIRS),
+            "legacy_gated": bool(legacy) and os.environ.get("GK_WATCH_LEGACY_BUDDY") != "1"}
 
 
 def _live(skill_dir, commits=10, dirty_limit=200):
@@ -502,7 +549,7 @@ def main():
     ap.add_argument("--save", default="")
     ap.add_argument("--compare", default="")
     ap.add_argument("--reveal", action="store_true")   # 身份字面量回显全文（默认脱敏）
-    ap.add_argument("--cross-side", action="store_true")  # 观测另一侧目录（~/.codebuddy、~/.codex）
+    ap.add_argument("--cross-side", action="store_true")  # 观测对侧（WorkBuddy ~/.workbuddy）
     ap.add_argument("--purpose", default="")           # 访问事由（写进访客记录）
     ap.add_argument("--json", action="store_true")
     a, _unknown = ap.parse_known_args()
@@ -580,7 +627,7 @@ def main():
         "os_refs": _summary_os_refs(probes, states, issues),
         "buddy": (_buddy(max(a.hours or 1, 1)) if a.cross_side else
                   {"roots": [], "recent": [],
-                   "gated": "另一侧目录属跨边界观测：需 --cross-side + hook 准入（GK_WATCH_APPROVED=1）"}),
+                   "gated": "对侧（WorkBuddy ~/.workbuddy）属跨边界观测：需 --cross-side + hook 准入（GK_WATCH_APPROVED=1）"}),
     }
     # 访客记录（每次观测都记；deny 由 hook 侧记）——不含快照明文，只留摘要
     _digest = hashlib.sha256(json.dumps(out, ensure_ascii=False, sort_keys=True).encode()).hexdigest()

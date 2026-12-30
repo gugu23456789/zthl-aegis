@@ -60,10 +60,14 @@ import sys
 from pathlib import Path
 
 try:  # 同目录单源推导（用户目录不写死用户名，2026-10-29 去硬编码）
-    from gk_host_paths import user_home as _user_home
+    from gk_host_paths import user_home as _user_home, dev_worktree_roots as _dev_roots
 except ImportError:  # pragma: no cover - 导出面/独立调用兜底
     def _user_home() -> str:
         return os.path.expanduser("~")
+
+    def _dev_roots() -> tuple:
+        h = _user_home().replace("\\", "/").rstrip("/")
+        return (h + "/.trae/worktrees/",)
 
 _USER_HOME = _user_home().replace("\\", "/")
 
@@ -399,12 +403,8 @@ def _VALID_REPOS() -> list:
 
 
 # ────────────────────────── L3 worktree 检测 ──────────────────────────
-# 开发 worktree 根（对齐 gk_state_route DEV_WORKTREE_ROOTS 语义，本层统一供给）
-DEV_WORKTREE_ROOTS = (
-    "<home>/.trae/worktrees/",
-    "c:/users/hp/.trae/worktrees/",
-    "/root/.config/superpowers/worktrees/",
-)
+# 开发 worktree 根（P2，2026-11-18：去硬编码用户；派生单源 = `gk_host_paths.dev_worktree_roots()`）
+DEV_WORKTREE_ROOTS = _dev_roots()
 
 # L3 worktree **route 白名单**（2026-09-28，F7 族 / `ECC-5756951C56C8`）：dirscan 只认这三种
 # route 形态 —— 值 = (route 名, 该 route 下 worktree 目录相对 `<root>/<repo>/` 的 glob 段数)。
@@ -1150,7 +1150,8 @@ def apply_worktree(main_repo_wsl: str, finding_id: str, family: str,
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             import gk_worktree_pool as _pool
-            _acq = _pool.acquire(main_repo_wsl, base_root, short, branch, baseline="HEAD")
+            _acq = _pool.acquire(main_repo_wsl, base_root, short, branch, baseline="HEAD",
+                                 auto_sweep=True)
             if _acq.get("ok"):
                 _pw = _norm_path(_acq["worktree"])
                 if ".." not in _pw.split("/") and any(
@@ -1733,13 +1734,18 @@ def _domain_roots(state, token) -> list:
 
 
 def active_roots(state) -> list:
-    """RC1 活动写面 roots（有序去重）：`worktree`（强制面**主值**）在前 + `worktrees_extra[]` 随后
-    + §17-2 域桶 `gate_data.wt_domain[<token>][]`（token 只取 env `GK_SESSION_ID`，方案 a）。
+    """RC1 活动写面 roots：**本会话有域桶时只认域桶（单槽隔离）**；无域键/域桶为空时回落
+    `worktree`（主值）在前 + `worktrees_extra[]` 随后（原行为，零回归）。
 
-    契约（`docs/plans/2026-09-21-review-runtime-subplan.md` §4.13.30 八 / §8.9-③）：
+    为什么改（2026-12-24，并发写面争用实测）：原实现是**并集**（`worktree ∪ worktrees_extra`
+    ∪ 域桶）⟹ 全局 `worktree`/`worktrees_extra` 是单值共享指针，会被并发会话互相改写
+    （A acquire 后把指针指到自己槽 ⟹ B 的 Edit 恒被 `PATH_NOT_IN_ACTIVE_SURFACE` 拦）；
+    且并集让「有自己域桶的会话」还能写别的槽（越权面）。域桶 token 只取 env `GK_SESSION_ID`
+    （方案 a，缺失/非法 ⟹ 不查域桶 ⟹ 回落原行为）。
+
+    契约：
       · 非法形态（非 list / 元素非 str / 空串）**忽略**（fail-soft，不抛）；
-      · **不判存在性**（陈旧值按「忽略 + WARN，不 BLOCK」处置；主值通路独立）；
-      · 域桶 token 缺失/非法 ⟹ 不并入任何域 roots（回落 base，**零回归**；见 `_session_token`）。
+      · **不判存在性**（陈旧值按「忽略 + WARN，不 BLOCK」处置；主值通路独立）。
     """
     if not isinstance(state, dict):
         return []
@@ -1755,15 +1761,18 @@ def active_roots(state) -> list:
         seen.add(key)
         out.append(n)
 
+    # 域桶优先：有则**只**返回域桶（不并入全局单值指针）。
+    _dom = _domain_roots(state, _session_token())
+    if _dom:
+        for n in _dom:
+            _add(n)
+        return out
     _add(state.get("worktree", ""))
     extra = state.get("worktrees_extra")
     if isinstance(extra, list):
         for e in extra:
             if isinstance(e, str):
                 _add(e)
-    # §17-2 域桶并入：token 只取 env `GK_SESSION_ID`（方案 a）；缺失/非法 ⟹ 空 ⟹ 零回归。
-    for n in _domain_roots(state, _session_token()):
-        _add(n)
     return out
 
 

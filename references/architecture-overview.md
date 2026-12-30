@@ -8,7 +8,7 @@ status: public
 updated: 2026-11-02
 -->
 
-> **这是什么**：AI Agent 的确定性治理层 = 门禁（hook + CLI）+ 阶段推进 + 审计/红队 + 证据留痕。
+> **这是什么**：Agent 运行时的**可信执行与可验证治理层** = 确定性门禁（hook + CLI）+ 阶段推进 + 可验证证据链 + 红队 / 审计署 + 可复现评测与前沿风险评测（失控 · 欺骗 · 操纵）。
 > **架构原则**：文档是 CLI 的输出，不是输入。数据流 = CLI → state/gate_data → 回写 → 规则文档。
 > **面向谁**：人类开发者；Agent 入口是 `SKILL.md`（路由层）。
 
@@ -17,15 +17,31 @@ updated: 2026-11-02
 <!-- GK-FACTS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
 | 事实 | 值 | 来源（可复算） |
 |:--|:--|:--|
-| CLI 行数 | 13242 | `wc -l gatekeeper-cli.sh` |
-| CLI 命令数 | 52 | `^_CMD_REG[` 计数 |
+| CLI 行数 | 13499 | `wc -l gatekeeper-cli.sh` |
+| CLI 命令数 | 53 | `^_CMD_REG[` 计数 |
 | 红队站点 | 16 | `gk_chain.py` 的 `Step("RED-*")` |
-| 自检检查函数 | 39 | `gk_self_check.py` 的 `def check_*` |
+| 自检检查函数 | 45 | `gk_self_check.py` 的 `def check_*` |
 | references 公开 md | 29 | `git ls-files references/*.md`（顶层，扣除导出排除面） |
 | 子代理角色 | 9 | `subagent_runner.ROLE_TOOLS` |
 | hook R0 门禁 | Gate R0.1–R0.25（25 个） | `pre_tool_hook.py` 的 `Gate R0.N` |
-| 红队向量 | 188 | `references/red-vectors.json` |
+| 红队向量 | 198 | `references/red-vectors.json` |
 | 情报源 | 24 | `references/red-intel-sources.json` |
+| 测试门 full 墙钟（中位） | 1522.85 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 full 预算 | 3000 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 full 结果（最近） | 8102 passed / 3 failed / 7 errors | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 测试门 subset 墙钟（中位） | 42.46 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准 state 场景数 | 12 个 | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准吞吐（最大场景） | 298.87 ops/s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准 p99 尾延迟（最大场景） | 519.645 ms | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准写放大（最大场景） | 6.62 x | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准基线时间 | 2026-12-29 | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
+| 基准套件场景分布 | state 12 / satellite 6 / gate 10 / release 2 / runtime 8 / chain 4 | `references/bench-baseline.json`（六套逐套场景数） |
+| 基准场景总数 | 42 | `references/bench-baseline.json`（六套合计） |
+| 机制数 | 29 | `references/mechanism-registry.json` |
+| bench 认领 / 豁免 / 孤儿声明 | 8 / 21 / 1 | registry 的 `bench.map` / `bench.waivers` / `bench.orphans` |
+| bench 绝对不变量 | 5 | `gk_bench_compare._INV`（形状判据，不吃基线） |
+| 导出排除面 | 89 | `references/oss-export-whitelist.json`（四类合计） |
+| SDK verbs | 19 | `schema/gk-sdk-1.json` |
 | 解释器解析 | `scripts/py_resolve.sh`（发现式，无绝对路径） | `scripts/py_resolve.sh` |
 <!-- GK-FACTS:END -->
 
@@ -61,10 +77,11 @@ spz-gatekeeper-r-sequence/
 │   ├── README.md
 │   ├── cli-protocol.md
 │   ├── stages.md
-│   ├── state-storage.md
-│   ├── worktree-pool.md              # 工作目录池 / 租约 / 归属 / 路由回落（机制正本）
+│   ├── runtime-base.md
 │   ├── meta-routing-protocol.md
-│   ├── plan-writing-safety-net.md
+│   ├── plan-sdk.md
+│   ├── gk-sdk-usage.md               # gk-sdk/1 使用说明（契约 / 调用 / 审计 / MCP / 宿主接入）
+│   ├── plan-refinement.md            # 计划质询：流水线 / 7 维 / F1–F7 / 输出契约（机制正本）
 │   ├── comment-template.md
 │   ├── extension-registry.md
 │   ├── security-measures.md
@@ -72,46 +89,42 @@ spz-gatekeeper-r-sequence/
 │   ├── security-incident-response.md
 │   ├── prm-monitor-methodology.md
 │   ├── plugin-loading-test-framework.md
+│   ├── delivery-pipeline.md                  # 测试统一中台（唯一测试入口）
 │   ├── sequence-node-safety-net-template.md
 │   ├── stage-0-start.md
 │   ├── stage-1-code.md
 │   ├── stage-2-ci.md
 │   ├── stage-3-review.md
 │   ├── stage-4-merge.md
-│   ├── merge-gate.md                 # 合并前置闸：票据 / 受保护区 / 闸①闸②（机制正本）
 │   ├── stage-5-retire.md
 │   ├── stage-5b-retrospective.md
 │   ├── stage-6-r6-flow.md
 │   ├── red-arm-templates.json
 │   ├── red-vectors.json
 │   ├── red-intel-sources.json
-│   ├── red-guard.md
+│   ├── review-defense.md
+│   ├── frontier-risk-framework.md    # 前沿风险评测框架（失控/欺骗/操纵 + 可复现评测协议）
 │   ├── red-scope.example.json
 │   ├── oss-export-whitelist.json
 │   ├── doc-align-contracts.json
 │   ├── predicates.json
 │   ├── agent-families/
-│   ├── xspi-defense.md
 │   ├── bashpy-problem-taxonomy.md
 │   ├── bashpy-ab-loop-safety-net.md
 │   ├── standard-maintenance-module.md
 │   ├── wasm-engineering-template.md
 │   ├── ci-pipeline-template.md
-│   ├── release-pipeline.md           # 发布管线：预检 16 项 / 单向桥 / C1-C5（机制正本）
-│   ├── comment-template.md
+│   ├── research-dissemination.md   # 科研分发治理：投什么 / 事实可复算 / 转刊差异（机制正本）
+│   ├── paper-writing-reference.md    # 论文写作参考模板（自动生成，勿手改）
 │   ├── game-path-audit.md            # 私仓留存（不导出）
 │   ├── trae-cross-user-leakage-report.md
-│   ├── convergence-evaluator.md
 │   ├── predicate-applicability.md
 │   ├── e1e4-evaluator-matrix.md
 │   ├── flywheel-implementation-plan.md
 │   ├── superagent-comparison.md
-│   ├── credit-economy.md
-│   ├── audit-lifecycle.md            # 审计启停 / 租约 / tick / 证据签发判据（机制正本）
-│   ├── oss-hooks.md
+│   ├── economy.md
 │   ├── oss-moa-phase-provenance.md
 │   ├── research-408.md
-│   ├── sdk-loop-layering.md
 │   ├── ecc-write-spec.md
 │   ├── ecc-analysis-findings.md
 │   ├── ecc-finding-20260612-flywheel.md
@@ -123,7 +136,11 @@ spz-gatekeeper-r-sequence/
 │   ├── ecc-impact-20260826-plugin-dual-loop.md
 │   ├── ecc-impact-flywheel.md
 │   └── ecc-impact-v7.md              # 私仓留存（不导出）
+│   ├── maintenance-selfcheck.md      # 维护与自检：自检 / 文档一致性 / 视图 / 基准（机制正本）
+│   ├── bench-coverage.md             # 机制 × bench 覆盖矩阵（自动生成，勿手改）
 │
+│   ├── measure.md      # 自动建立的类正本（机制正本）
+│   └── xplat-audit.md  # 跨平台一致性审计（裸解释器 / cwd / 路径字面量 / 双源）
 ├── monitor-schemas/                  # STAGE_0..5 门禁 schema（JSON）
 └── docs/                             # 内部计划/分析/备份（不随公开包导出）
 ```
@@ -160,12 +177,12 @@ flowchart LR
   F -. "禁写 outcome.ref（一债一票）" .-> B
 ```
 
-完整三环（三角内循环、提额全生命周期、finding 多来源闭环）见 `references/credit-economy.md` §8；
+完整三环（三角内循环、提额全生命周期、finding 多来源闭环）见 `references/economy.md` §8；
 `score` 默认**只读观测**（N 门默认 advisory，`GK_CREDIT_FLOOR_ENFORCE=1` 才阻断）。
 
 **状态单源**：`.gatekeeper.state`（2.6 MB 墙 + 50/80/90/95% 水位，95% 拒写）。
 形态与分工（base / domain / legacy_plan / worktree_local / artifact）、卫星片容量（10 轮 × 6 臂）、
-TTL/GC、回收判据全在 `references/state-storage.md`，本文不复制。
+TTL/GC、回收判据全在 `references/runtime-base.md`，本文不复制。
 
 **写入语义边界**：`_checksum` 与 `state_lock` 只覆盖**主 state 写路径**；派生/归档写面
 （`gk_state_ops.py` / `gk_views.py` / `gk_discover_archive.py`）是裸 `json.dump` ⟹ 对外安全声明
@@ -242,3 +259,17 @@ TTL/GC、回收判据全在 `references/state-storage.md`，本文不复制。
 - **状态 WAL**：`gk_satellite` 追加写先落片、再登记 per-arm 索引叶（热内联 + 冷侧车），恢复按片并集重建。
 - **基准**：`gk_bench_*`（状态基准、发布耗时基准）与夜间回归基线。
 - **MCP 工具面**：`pre_tool_hook.py` 的 `MCP_WRITE_VERBS` / `_mcp_inner_tool` / `GK_MCP_WRITE_GATE` 负责写类归一与回退面；加载器 `scripts/gk_mcp_loader.py`（`verify`/`connect`/`health-only`/`sdk-info`）负责 manifest 声明与接线校验，按**符号面探测**适配不同 MCP SDK 版本（不按版本号猜）。
+
+## 分支删除判定单源与主树写面闸（2026-12-23，对账 ECC-85CB0095D25E）
+
+- **判定单源**：`scripts/gk_branch_guard.py`（`gk-branch-guard/1`）**复用** `gk_worktree_reclaim`
+  的保护名单（精确 `master/main/trunk/develop` + `gk-pool/` 前缀）、`merge-base --is-ancestor`、
+  `git cherry` 补丁等价，输出 `merged / patch_equiv / checked_out / safe / reason`。
+  `apply-worktree --reclaim`、git-workflow `branch cleanup|status` 均委托该单源
+  （`GIT_WORKFLOW_DELEGATE=gatekeeper`；未声明委托的裸 cleanup 由 hook 直接 BLOCK）。
+- **dry-run 零写**：`gk_worktree_pool.sweep(apply=False)` 只列 `would_reclaim`，`reclaim` 透传
+  `apply` ⟹ `--dry-run` 不再归档他人槽或回收租约（finding `ECC-E66942882BF3`）。
+- **主树写面闸**：`_normalize_wrapped` 统一 `bash -c/-lc '…'` 载荷并剥未配对尾引号；
+  `git branch/worktree/tag` 写形态与 `worktree prune/remove` 一律 BLOCK（`ECC-EF08E58BD3A3`）。
+- **已知未修**：`.gatekeeper.state` 的 `worktree`/`branch` 逐键 last-writer-wins（跨会话混合归属，
+  `ECC-CB6714E69884`）；git-workflow「备份分支引用」实现无效（`ECC-7B57A52D6B16`）。

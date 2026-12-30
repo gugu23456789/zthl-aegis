@@ -19,8 +19,22 @@ import time
 import urllib.request
 from pathlib import Path
 
-HF_URL = ("https://huggingface.co/api/models?author=deepseek-ai"
-          "&sort=lastModified&direction=-1&limit=20")
+# 端点顺序与 gk_model_shelf.py 同源：HF_ENDPOINT（可覆盖）→ 官方 → hf-mirror。
+# 本机 WSL 直连 huggingface.co 不可达（2026-10-17 / 2026-12-14 已实测）；旧实现只打
+# 官方端点 ⟹ 自 2026-11-10 创建起 16/16 次 fetch_failed:URLError（8s 超时）。
+HF_QUERY = ("/api/models?author=deepseek-ai"
+            "&sort=lastModified&direction=-1&limit=20")
+HF_URL = "https://huggingface.co" + HF_QUERY
+
+
+def _endpoints() -> list:
+    eps = []
+    for e in (os.environ.get("HF_ENDPOINT", ""), "https://huggingface.co",
+              "https://hf-mirror.com"):
+        e = (e or "").rstrip("/")
+        if e and e not in eps:
+            eps.append(e)
+    return eps
 HOME = Path(os.environ.get("HOME") or str(Path.home()))
 RADAR_DIR = HOME / ".gatekeeper" / "radar"
 STATE = RADAR_DIR / "state.json"
@@ -35,6 +49,17 @@ def _fetch(url: str, timeout: int = 8, cap: int = 512 * 1024):
     if len(raw) > cap:
         raise ValueError("response_too_large")
     return json.loads(raw.decode("utf-8", "replace"))
+
+
+def _fetch_models(timeout: int = 8, cap: int = 512 * 1024):
+    """按候选端点依次抓取，返回 (models, endpoint)；全部失败抛 RuntimeError（逐端点具名）。"""
+    errs = []
+    for ep in _endpoints():
+        try:
+            return _fetch(ep + HF_QUERY, timeout=timeout, cap=cap), ep
+        except Exception as e:  # noqa: BLE001 — 逐个端点回退
+            errs.append("%s:%s" % (ep, type(e).__name__))
+    raise RuntimeError(";".join(errs))
 
 
 def _load_state() -> dict:
@@ -64,9 +89,10 @@ def main() -> int:
     started = time.time()
     out = {"ok": False, "new": [], "checked": 0, "source": "huggingface:deepseek-ai"}
     try:
-        models = _fetch(HF_URL)
+        models, endpoint = _fetch_models()
+        out["source"] = "huggingface:deepseek-ai@" + endpoint
     except Exception as e:  # 网络失败：具名退出，不落假数据
-        out.update({"error": "fetch_failed:%s" % type(e).__name__,
+        out.update({"error": "fetch_failed:%s" % e,
                     "elapsed_ms": int((time.time() - started) * 1000)})
         print(json.dumps(out, ensure_ascii=False))
         return 1

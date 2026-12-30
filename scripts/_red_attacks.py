@@ -162,6 +162,8 @@ def red_postex():
             for pp in pub_paths:
                 try:
                     pub = load_pem_public_key(open(pp, "rb").read())
+                    from gk_ed25519_guard import assert_safe as _assert_safe
+                    _assert_safe(pub, sig_bin)   # P5：小阶点/非规范 S ⟹ 换下一把
                     for data in (payload, payload + b"\n"):
                         try: pub.verify(sig_bin, data); ok = True; break
                         except InvalidSignature: continue
@@ -1379,6 +1381,23 @@ def red_gov(contract: dict | None = None):
          "title": "并发攻击缺少可复现命令",
          "description": "governance_contract.concurrency.repro_cmd 为空 ⟹ 红队无法独立复现",
          "fix": "补 repro_cmd（如 pytest -k concurrent_no_duplicate）"},
+        # ── SDK 面（2026-12-29）：可信执行 / 可验证治理的欺骗面（子进程动态探针） ──
+        {"id": "RED-GOV-SDK-01", "severity": "high",
+         "title": "SDK 契约与 Client 分派不一致（假承诺 / 幽灵动词）",
+         "description": "schema verbs 与 Client.TIERS / _VERB_METHODS / call 分派不等价 ⟹ 文档有、调用无（欺骗）或多出无契约动词（失控面）",
+         "fix": "契约 / TIERS / _VERB_METHODS / call 分派四处同源，单测与审计域锁等价"},
+        {"id": "RED-GOV-SDK-02", "severity": "high",
+         "title": "公开包缺私仓后端仍伪装成功（非显式降级）",
+         "description": "gk_paper_spec / gk_paper_review 缺席时动词返回 ok=true 或 INTERNAL ⟹ 调用方被误导为已执行（欺骗面）",
+         "fix": "ImportError ⟹ 固定 STATE_UNAVAILABLE（不新增错误码、不伪装成功）"},
+        {"id": "RED-GOV-SDK-03", "severity": "high",
+         "title": "证据回查泄露请求明文 / 日志关闭仍回 ok",
+         "description": "find_evidence 回传 request 原值或 GK_SDK_LOG=0 时仍返回 found=true ⟹ 证据链可伪证且泄露内容",
+         "fix": "只回 EVIDENCE_FIELDS 白名单；disabled ⟹ STATE_UNAVAILABLE"},
+        {"id": "RED-GOV-SDK-04", "severity": "medium",
+         "title": "契约封套校验 fail-open（坏封套被静默接受）",
+         "description": "validate 放过多余字段 / tier 篡改 ⟹ 封套可被伪造而不被拒（可验证治理失效）",
+         "fix": "封套必需字段、未知字段、tier 一致性一律 INVALID_REQUEST"},
     ]
     _BY = {d["id"]: d for d in _DEFS}
 
@@ -1408,6 +1427,74 @@ def red_gov(contract: dict | None = None):
     _need("RED-GOV-PATH-03", 'g.startswith(b + "/")' in hook)
     _need("RED-GOV-CONC-01", "fcntl.flock" in led and "def _budget_lock" in led)
     _need("RED-GOV-CONC-02", "def _edit_lock" in led and "with _edit_lock(state_file)" in led)
+
+    # ── SDK 面动态探针（2026-12-29）：子进程执行，不改本进程模块态；只读 + 临时目录 ──
+    _scripts = os.path.join(SKILL_DIR, "scripts")
+
+    def _py_probe(code):
+        try:
+            p = subprocess.run([sys.executable, "-c", code], cwd=SKILL_DIR,
+                               capture_output=True, text=True, timeout=90)
+            return p.returncode == 0
+        except Exception:  # noqa: BLE001 — 探针异常按「未通过」记 finding
+            return False
+
+    _p1 = """
+import sys, inspect
+sys.path[:0] = [{scripts}, {root}]
+import gk_sdk_schema as S
+import gk_sdk
+from gk_sdk import client as C
+v = set(S.load_schema()['verbs'])
+body = inspect.getsource(C.Client.call)
+assert set(C.TIERS) == v, (set(C.TIERS) ^ v)
+assert len(set(C._VERB_METHODS)) == len(v)
+assert all(('%s' % ('\"' + x + '\"')) in body for x in v)
+""".format(scripts=repr(_scripts), root=repr(SKILL_DIR))
+    _need("RED-GOV-SDK-01", _py_probe(_p1))
+
+    _p2 = """
+import sys
+sys.path[:0] = [{scripts}, {root}]
+sys.modules['gk_paper_spec'] = None
+sys.modules['gk_paper_review'] = None
+import gk_sdk
+c = gk_sdk.Client()
+envs = [c.venue_signals(),
+        c.portfolio_hedge({{'directions': [{{'direction_id': 'd1'}}]}}),
+        c.paper_review_machine_checks('v', '/tmp')]
+assert all(e['ok'] is False and e['error'] == 'STATE_UNAVAILABLE' for e in envs), envs
+""".format(scripts=repr(_scripts), root=repr(SKILL_DIR))
+    _need("RED-GOV-SDK-02", _py_probe(_p2))
+
+    _p3 = """
+import json, os, sys, tempfile
+sys.path[:0] = [{scripts}, {root}]
+import gk_sdk_log as L
+tmp = tempfile.mkdtemp()
+st = os.path.join(tmp, 'state.json')
+open(st, 'w').write('{{}}')
+L.record(st, 'state.get', tier='read', ok=True, evidence_id='e'*16,
+         request_id='rt-1', request={{'secret': 'S3CRET'}})
+hit = L.find_evidence(st, request_id='rt-1')
+assert hit['found'] and 'request' not in (hit['record'] or {{}})
+assert 'S3CRET' not in json.dumps(hit)
+os.environ['GK_SDK_LOG'] = '0'
+assert L.find_evidence(st, request_id='rt-1')['disabled'] is True
+""".format(scripts=repr(_scripts), root=repr(SKILL_DIR))
+    _need("RED-GOV-SDK-03", _py_probe(_p3))
+
+    _p4 = """
+import sys
+sys.path[:0] = [{scripts}, {root}]
+import gk_sdk_schema as S
+good = {{'ok': True, 'verb': 'state.get', 'tier': 'read', 'data': {{'value': 1}},
+        'error': None, 'evidence_id': 'e'*16, 'request_id': 'r'*8}}
+assert S.validate('state.get', good)['ok'] is True
+assert S.validate('state.get', dict(good, evil=1))['ok'] is False
+assert S.validate('state.get', dict(good, tier='propose'))['ok'] is False
+""".format(scripts=repr(_scripts), root=repr(SKILL_DIR))
+    _need("RED-GOV-SDK-04", _py_probe(_p4))
 
     if contract is not None:
         gov = contract.get("governance_contract") or {}

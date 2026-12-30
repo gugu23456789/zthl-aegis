@@ -5,6 +5,14 @@
     {
       "glob": "docs/analysis/bomb-inventory-*.json",
       "reason": "内联载荷基线属 docs/ 导出排除面 ⟹ 公开树必然缺失；公开 CI 由 --max-payload 硬棘轮兜底，私仓仍跑 --assert-baseline"
+    },
+    {
+      "glob": "scripts/gk_paper_neighbors.py",
+      "reason": "论文近邻集（paper-neighbors 机制）属导出排除面；bench-nightly.yml 内有 [ -f ] 存在性守卫，公开树显式跳过"
+    },
+    {
+      "glob": "scripts/test_gk_sdk_hedge_verbs.py",
+      "reason": "SDK 私仓后端动词（paper hedge/spec）测试依赖 gk_paper_spec.py，随私仓保留；ci.yml 按存在性过滤，公开树跳过"
     }
   ]
 }
