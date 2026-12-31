@@ -25,8 +25,8 @@ _SKIP_DIRS = {".git", "dist", "__pycache__", "node_modules", ".pytest_cache"}
 
 
 def _is_skipped_dir(name):
-    """运行/构建目录不进安装面。"""
-    return name in _SKIP_DIRS or name.startswith(".venv")
+    """运行/构建/隐藏目录不进安装面（.claude 等本地技能目录不属导出面）。"""
+    return name in _SKIP_DIRS or name.startswith(".")
 
 
 def _install_rules(root):
@@ -116,6 +116,7 @@ def check(root="."):
 
 
 def main(argv=None):
+    """命令行入口：--write 生成安装面清单，--check 校验清单与导出面一致。"""
     ap = argparse.ArgumentParser(prog="gk_install_surface.py")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--check", action="store_true")

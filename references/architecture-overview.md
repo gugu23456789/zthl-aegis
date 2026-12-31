@@ -140,6 +140,8 @@ spz-gatekeeper-r-sequence/
 │   ├── bench-coverage.md             # 机制 × bench 覆盖矩阵（自动生成，勿手改）
 │
 │   ├── measure.md      # 自动建立的类正本（机制正本）
+│   ├── crypto-agility.md  # 加密敏捷层：算法提供者注册表与生命周期（机制正本）
+│   ├── supply.md          # 三方物取证与机检：Supply Verify 分层（机制正本）
 │   └── xplat-audit.md  # 跨平台一致性审计（裸解释器 / cwd / 路径字面量 / 双源）
 ├── monitor-schemas/                  # STAGE_0..5 门禁 schema（JSON）
 └── docs/                             # 内部计划/分析/备份（不随公开包导出）
