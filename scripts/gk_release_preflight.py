@@ -8,7 +8,7 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 `pack_release.py` 不认），且 publish 步要求的 `dist/PROVENANCE.json` 从未产出。
 本脚本把这些契约在**打包前**变成可执行判据（fail-loud），而不是等 CI 红。
 
-二十四项检查（全部确定性、零网络）
+二十五项检查（全部确定性、零网络）
 ================================
 1. `pack_contract`   workflow 中 `pack_release.py` 用到的 flag ⊆ 脚本 parser 支持的 flag；
 2. `pack_fixture`    用最小夹具真跑一次 `pack(... --source-*)`，断言 zip / manifest /
@@ -46,6 +46,8 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 24. release_triangulation 发布三面对账（2026-12-30）：私仓 tag / 公开 tag（导出清单 source_commit +
                      tree_sha256）/ Zenodo（archive.json 的 record 与 zip sha256）；任一面缺失 =
                      SKIP 并写明缺哪一面（不假绿）。不得写成两棵 git 树直接相等（导出有匿名化）。
+25. bench_workflow_artifacts bench 工作流产物名一致性（2026-12-31）：compare 的 --<suite> 输入
+                     basename 必须由前序步骤实际产出（gk_bench_<suite>-<mode>.json 或重定向目标）。
 用法：`python scripts/gk_release_preflight.py [--json] [--version vX.Y.Z]`；
 退出码 0 = 全绿，1 = 有失败。
 `oss_scrub.py export` 会在**导出树**内自动再跑一次（`--skip-preflight` 可显式跳过）。
@@ -1120,6 +1122,68 @@ def _public_tree_digest(pub, rev):
     return h.hexdigest(), ""
 
 
+_BENCH_SUITES = ("state", "satellite", "gate", "runtime", "chain", "release")
+
+
+def bench_workflow_artifacts_check() -> dict:
+    """bench 工作流产物名一致性（2026-12-31 nightly 事故机检）。
+
+    事故：gk_bench_release.py 产物改为 gk_bench_release-<mode>.json（8b5a8522），而
+    bench-nightly.yml 仍引用旧名 gk_bench_release.json 且缺 --full ⟹ 未产出该文件，
+    compare 直接 FileNotFoundError，nightly 恒红。
+    判据（纯静态、零执行）：每个含 gk_bench_compare.py 的 workflow：
+      a) gk_bench_<suite>.py 调用的产物名：有 --out-dir 时按 mode（--full -> full，否则 quick）
+         推出 gk_bench_<suite>-<mode>.json；有 stdout 重定向 > x.json 时也收 basename；
+      b) compare 的 --<suite> 路径 basename 必须 ∈ a) 集合；
+      c) 不在 ⟹ FAIL 并点名文件与 workflow。
+    """
+    files = sorted(list(_WORKFLOW_DIR.glob("*.yml")) + list(_WORKFLOW_DIR.glob("*.yaml")))
+    if not files:
+        return {"id": "bench_workflow_artifacts", "status": "SKIP",
+                "detail": "未找到任何 workflow（%s）" % _WORKFLOW_DIR}
+    issues = []
+    checked = 0
+    for fp in files:
+        try:
+            txt = fp.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "gk_bench_compare.py" not in txt:
+            continue
+        checked += 1
+        joined = txt.replace(chr(92) + chr(10), " ")
+        produced = set()
+        for ln in joined.splitlines():
+            m = re.search(r"scripts/gk_bench_([a-z]+)\.py\b", ln)
+            if not m or m.group(1) == "compare":
+                continue
+            suite = m.group(1)
+            if "--out-dir" in ln:
+                mode = "full" if "--full" in ln else "quick"
+                produced.add("gk_bench_%s-%s.json" % (suite, mode))
+            for rm in re.finditer(r">\s*([^\s|&;]+\.json)", ln):
+                produced.add(os.path.basename(rm.group(1)))
+        for ln in joined.splitlines():
+            if "gk_bench_compare.py" not in ln:
+                continue
+            for am in re.finditer(
+                    r"--(state|satellite|gate|runtime|chain|release)\s+([^\s|&;]+\.json)", ln):
+                suite, path = am.group(1), am.group(2)
+                base = os.path.basename(path)
+                if base not in produced:
+                    issues.append("%s: --%s 引用 %s，但前序步骤未产出（已产出：%s）"
+                                  % (fp.name, suite, base,
+                                     ", ".join(sorted(produced)) or "无"))
+    if not checked:
+        return {"id": "bench_workflow_artifacts", "status": "SKIP",
+                "detail": "无 workflow 调用 gk_bench_compare.py ⟹ 不适用"}
+    if issues:
+        return {"id": "bench_workflow_artifacts", "status": "FAIL",
+                "detail": "；".join(issues)[:400]}
+    return {"id": "bench_workflow_artifacts", "status": "PASS",
+            "detail": "checked=%d 个 workflow；compare 输入名均与前序产出同名" % checked}
+
+
 def release_triangulation_check(version=""):
     """发布三面对账（F4，2026-12-30，ECC-0B2BF0AC8468）：私仓 tag / 公开 tag / Zenodo 归档。
 
@@ -1319,7 +1383,7 @@ def run_all(version: str = "") -> dict:
               comment_integrity_check(), public_history_check(),
               public_head_match_check(), public_tag_registry_check(),
               zenodo_contract_check(), release_triangulation_check(version),
-              commit_message_check(), paper_facts_check()]
+              bench_workflow_artifacts_check(), commit_message_check(), paper_facts_check()]
     # 2026-11-08：允许 SKIP（性能门在导出树/显式关闭时跳过）。FAIL 仍判红（fail-closed 不变）。
     # 2026-11-16：WARN 也放行 —— WARN 的语义就是「已确认可接受/环境能力不足」，若判红
     #   则依赖缺失（如 CI 无 PyYAML）会让整条预检恒红，WARN 与 PASS 的区分失去意义。

@@ -186,3 +186,29 @@ def test_anchor_sid_unique_per_state(tmp_path):
     finally:
         os.environ.pop("GK_WRITE_CLAIMS_PATH", None)
 
+
+def test_anchor_sid_unique_for_same_basename_states(tmp_path):
+    """2026-12-31（xdist 并发偶发红根因）：**同基名不同目录**的 state 也须 sid 互异。
+
+    原 `_anchor_sid` 只取 basename ⟹ 多 tmp/沙箱/worktree 副本共用 `satellite:.gatekeeper.state`
+    ⟹ `live()` 每 sid 只取最后一条，后写者顶掉先者（先者片失锚）；实测 xdist 下
+    `test_spillover_leaf_has_ttl_and_reclaim_sees_finding` 偶发「片仍被 live claim 持有却被判整片可回收」。
+    """
+    import gk_satellite as SAT
+    import gk_write_claims as WC
+    os.environ["GK_WRITE_CLAIMS_PATH"] = str(tmp_path / ".gatekeeper.write-claims.jsonl")
+    try:
+        da, db = tmp_path / "a", tmp_path / "b"
+        da.mkdir()
+        db.mkdir()
+        sa, sb = da / ".gatekeeper.state", db / ".gatekeeper.state"
+        for p in (sa, sb):
+            p.write_text(json.dumps({"gate_data": {}}), encoding="utf-8")
+        assert SAT._anchor_sid(str(sa)) != SAT._anchor_sid(str(sb)), "同基名两 state sid 撞车"
+        SAT.append(str(sa), "history", [{}], batch_id="b1", arm="A")
+        SAT.append(str(sb), "history", [{}], batch_id="b1", arm="A")
+        lives = WC.live()
+        assert len(lives) == 2, "同基名两 state 的锚互相遮蔽（先者片失锚）：%r" % (lives,)
+    finally:
+        os.environ.pop("GK_WRITE_CLAIMS_PATH", None)
+

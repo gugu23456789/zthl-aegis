@@ -20,6 +20,7 @@
 - [references/ci-pipeline-template.md](references/ci-pipeline-template.md): CI 模板与发版门禁（含发版前三步）
 - [references/cli-protocol.md](references/cli-protocol.md): CLI Protocol — Gatekeeper Command Reference & PRM Monitor
 - [references/comment-template.md](references/comment-template.md): 注释模板与写作规格（COMMENT-TEMPLATE）
+- [references/crypto-agility.md](references/crypto-agility.md): 加密敏捷层（Crypto Agility）—— 算法提供者注册表与生命周期
 - [references/delivery-pipeline.md](references/delivery-pipeline.md): 交付流水线（合并 · 测试 · 发布 · 节奏）
 - [references/ecc-write-spec.md](references/ecc-write-spec.md): ECC 写入规范（正本）
 - [references/economy.md](references/economy.md): 额度银行 / 经济回路正本
@@ -41,6 +42,7 @@
 - [references/stages.md](references/stages.md): Stage Guide (0–5)
 - [references/standard-maintenance-module.md](references/standard-maintenance-module.md): 标准维护模块（自愈层）
 - [references/superagent-comparison.md](references/superagent-comparison.md): 与 dsh Super-agent 的一手材料对照
+- [references/supply.md](references/supply.md): 三方物取证与机检（Supply Verify · 分层）
 - [references/violation-charter.md](references/violation-charter.md): 违约定义与处置条例（v1，2026-11-11 定稿）
 - [references/wasm-engineering-template.md](references/wasm-engineering-template.md): WASM 工程标准模板（通用）
 - [references/xplat-audit.md](references/xplat-audit.md): 跨平台一致性审计（2026-12-27，裸解释器 / cwd / 路径字面量 / 双源）【机制正本】

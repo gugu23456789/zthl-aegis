@@ -320,6 +320,19 @@
       "notes": "依赖漏洞公告（供应链面）；只读公告页，沙箱车道同上",
       "verified_at": "2026-11-01",
       "ttl_days": 180
+    },
+    {
+      "id": "official-av-portal",
+      "name": "官方样本信誉查询平台（匿名代指）",
+      "category": "vuln-feed",
+      "url": "https://www.cverc.org.cn/",
+      "hosts": ["www.cverc.org.cn", "virus.cverc.org.cn"],
+      "risk_tier": "low",
+      "sandbox_required": false,
+      "download": false,
+      "notes": "官方样本信誉查询/威胁预警入口（匿名代指，入口域名见 hosts）。用法边界：只用哈希查询（report/multiscan），**禁 upload**（上传会使本地文件出边界）。2026-12-29 该渠道公开的配套技能包与说明的离线取证指纹及客观记录见 references/supply-ledger.json（匿名条目）；本表只登记入口与用法边界，不作评价性结论。",
+      "verified_at": "2026-12-29",
+      "ttl_days": 180
     }
   ],
   "sandbox_policy": {

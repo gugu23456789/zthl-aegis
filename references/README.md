@@ -9,7 +9,7 @@ Citation discipline:
 - Historical line numbers are not kept in the public tree.
 
 <!-- GK-REFS:START（由 scripts/gk_docgen_facts.py 生成，勿手改） -->
-> 公开面共 **29** 份文档（本索引自动生成；出包范围 = `oss-export-whitelist.json`）。
+> 公开面共 **31** 份文档（本索引自动生成；出包范围 = `oss-export-whitelist.json`）。
 
 ### 1. Architecture and routing
 
@@ -63,10 +63,12 @@ Citation discipline:
 |:--|:--|
 | [bench-coverage.md](bench-coverage.md) | 机制 × bench 覆盖矩阵（机器生成，勿手改） |
 | [comment-template.md](comment-template.md) | 注释模板与写作规格（COMMENT-TEMPLATE） |
+| [crypto-agility.md](crypto-agility.md) | 加密敏捷层（Crypto Agility）—— 算法提供者注册表与生命周期 |
 | [measure.md](measure.md) | 实测事实聚合器（2026-12-24，证据轴素材链）。 |
 | [oss-moa-phase-provenance.md](oss-moa-phase-provenance.md) | MoA 相位/污染 provenance（公开口径） |
 | [plan-refinement.md](plan-refinement.md) | 计划质询（Plan Refinement）—— 机制正本 |
 | [research-408.md](research-408.md) | Research 408 — 计算机 408 四轴优化分析 |
+| [supply.md](supply.md) | 三方物取证与机检（Supply Verify · 分层） |
 | [violation-charter.md](violation-charter.md) | 违约定义与处置条例（v1，2026-11-11 定稿） |
 | [xplat-audit.md](xplat-audit.md) | 跨平台一致性审计（2026-12-27，裸解释器 / cwd / 路径字面量 / 双源）【机制正本】 |
 

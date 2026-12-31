@@ -273,7 +273,7 @@ python3 scripts/gk_sdk_mcp_bridge.py --list-tools --json      # <!-- GK-AUTO:sdk
 |:--|:--|:--|
 | CLI 命令数 | 53（清单见下行；单一事实源 = `references/cli-protocol.md`） | `gatekeeper-cli.sh` 的 `^_CMD_REG[` 键 |
 | CLI 命令清单 | `achievements`、`adjudicate`、`advance`、`anchor-rebase`、`appeal`、`apply-worktree`、`attribution`、`audit`、`balance`、`calibrate`、`check-changes`、`ci-diagnose`、`ci-status`、`commit`、`context`、`cron`、`discover`、`doc-align`、`docgen`、`ember`、`escalate`、`finding`、`guard-edit`、`help`、`mail`、`migrate`、`moa-aggregate`、`model-probe`、`monitor`、`node-guard`、`paper-review`、`phase-probe`、`plan-lint`、`plan-refinement`、`pr-score`、`pre-check`、`pre-tool-check`、`project-register`、`push`、`reflect`、`release-check`、`replay`、`resolve`、`search`、`self-check`、`set-key`、`stage-detail`、`state`、`state-patch`、`swe-rb`、`t-star`、`trace`、`workers` | 同上（新增/改名自动出现） |
-| 自检检查函数 | 45 | `gk_self_check.py` 的 `def check_*` |
+| 自检检查函数 | 46 | `gk_self_check.py` 的 `def check_*` |
 | SDK verbs | 19 | `schema/gk-sdk-1.json` |
 | 红队站点 | 16 | `gk_chain.py` 的 `Step("RED-*")` |
 | 测试入口 | `bash scripts/_accept_cli.sh` | 验收门（推荐）；`python -m pytest` 仅供调试 |
@@ -364,7 +364,7 @@ GATEKEEPER_KEY_FILE=/run/secrets/ds_key          # 显式指定 key 文件（CI 
 模型默认值是代码常量（见 `gatekeeper-cli.sh` 顶部的 `DS_*` / `MIMO_*` 块），只能通过上述环境变量覆盖；
 本仓不下载任何模型权重。
 
-**自检 / doctor**：`gatekeeper-cli.sh self-check` 是医生入口（<!-- GK-AUTO:selfcheck_checks -->45<!-- /GK-AUTO --> 项：state/校验和、HMAC、API key
+**自检 / doctor**：`gatekeeper-cli.sh self-check` 是医生入口（<!-- GK-AUTO:selfcheck_checks -->46<!-- /GK-AUTO --> 项：state/校验和、HMAC、API key
 存在性与 provider 可达性、GitNexus 基线与版本/延迟、`hooks.json` 注册状态、模型/端点/env 值校验、
 沙箱包装器状态、cron tick 新鲜度与逾期作业、租户安全、评审覆盖）。WARN 不改退出码，FAIL 改。
 

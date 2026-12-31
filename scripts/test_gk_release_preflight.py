@@ -507,3 +507,34 @@ class TestReleaseTriangulation:
         r = PF.release_triangulation_check("v9.9.9")
         assert r["status"] == "SKIP", r
         assert "zenodo_zip_sha256" in r["detail"], r
+
+
+class TestBenchWorkflowArtifacts:
+    """bench_workflow_artifacts：产物名不一致必判红（2026-12-31 nightly 事故机检）。"""
+
+    def test_detects_name_mismatch(self, tmp_path, monkeypatch):
+        wf = tmp_path / "bench-nightly.yml"
+        wf.write_text(
+            "steps:\n"
+            "  - run: python scripts/gk_bench_release.py --json --out-dir dist/bench || true\n"
+            "  - run: python scripts/gk_bench_compare.py --release dist/bench/gk_bench_release.json\n",
+            encoding="utf-8")
+        monkeypatch.setattr(PF, "_WORKFLOW_DIR", tmp_path)
+        r = PF.bench_workflow_artifacts_check()
+        assert r["status"] == "FAIL" and "gk_bench_release.json" in r["detail"], r
+
+    def test_passes_when_names_match(self, tmp_path, monkeypatch):
+        wf = tmp_path / "bench-nightly.yml"
+        wf.write_text(
+            "steps:\n"
+            "  - run: python scripts/gk_bench_release.py --full --json --out-dir dist/bench || true\n"
+            "  - run: python scripts/gk_bench_compare.py --release dist/bench/gk_bench_release-full.json\n",
+            encoding="utf-8")
+        monkeypatch.setattr(PF, "_WORKFLOW_DIR", tmp_path)
+        r = PF.bench_workflow_artifacts_check()
+        assert r["status"] == "PASS", r
+
+    def test_skips_without_compare(self, tmp_path, monkeypatch):
+        (tmp_path / "x.yml").write_text("name: x\n", encoding="utf-8")
+        monkeypatch.setattr(PF, "_WORKFLOW_DIR", tmp_path)
+        assert PF.bench_workflow_artifacts_check()["status"] == "SKIP"

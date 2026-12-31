@@ -312,7 +312,7 @@ host wiring): [`references/gk-sdk-usage.md`](references/gk-sdk-usage.md).
 |:--|:--|:--|
 | CLI commands | 53 (full list below; single source = `references/cli-protocol.md`) | `^_CMD_REG[` keys in `gatekeeper-cli.sh` |
 | CLI command names | `achievements`, `adjudicate`, `advance`, `anchor-rebase`, `appeal`, `apply-worktree`, `attribution`, `audit`, `balance`, `calibrate`, `check-changes`, `ci-diagnose`, `ci-status`, `commit`, `context`, `cron`, `discover`, `doc-align`, `docgen`, `ember`, `escalate`, `finding`, `guard-edit`, `help`, `mail`, `migrate`, `moa-aggregate`, `model-probe`, `monitor`, `node-guard`, `paper-review`, `phase-probe`, `plan-lint`, `plan-refinement`, `pr-score`, `pre-check`, `pre-tool-check`, `project-register`, `push`, `reflect`, `release-check`, `replay`, `resolve`, `search`, `self-check`, `set-key`, `stage-detail`, `state`, `state-patch`, `swe-rb`, `t-star`, `trace`, `workers` | same (auto-tracks additions/renames) |
-| self-check checks | 45 | `def check_*` in `gk_self_check.py` |
+| self-check checks | 46 | `def check_*` in `gk_self_check.py` |
 | SDK verbs | 19 | `schema/gk-sdk-1.json` |
 | red-team stations | 16 | `Step("RED-*")` in `gk_chain.py` |
 | test entry | `bash scripts/_accept_cli.sh` | acceptance gate (recommended); `python -m pytest` is debug-only |
@@ -409,7 +409,7 @@ Model defaults are code constants (see the `DS_*` / `MIMO_*` block at the top of
 `gatekeeper-cli.sh`) and are overridable only through the env vars above; no model weights are
 downloaded by this repository.
 
-**Self-check / doctor**: `gatekeeper-cli.sh self-check` is the doctor entry point (<!-- GK-AUTO:selfcheck_checks -->45<!-- /GK-AUTO --> checks:
+**Self-check / doctor**: `gatekeeper-cli.sh self-check` is the doctor entry point (<!-- GK-AUTO:selfcheck_checks -->46<!-- /GK-AUTO --> checks:
 state/checksums, HMAC, API-key presence and provider reachability, GitNexus baseline plus
 version/latency, `hooks.json` registration state, model/endpoint/env value validation, sandbox
 wrapper state, cron tick freshness and overdue jobs, tenant safety, review coverage). WARN items

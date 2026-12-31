@@ -573,7 +573,7 @@
       "kind": "exemption",
       "file": "scripts/gk_self_check.py",
       "symbol": "_EXEMPT8",
-      "line": 2291,
+      "line": 2419,
       "referenced_by": [
         "scripts/gk_list_registry.py"
       ],
@@ -585,7 +585,7 @@
       "kind": "exemption",
       "file": "scripts/gk_self_check.py",
       "symbol": "_EXEMPT_WG_MARK",
-      "line": 2287,
+      "line": 2415,
       "referenced_by": [],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
       "exported": true

@@ -423,14 +423,19 @@ def _basenames(paths) -> list:
 
 
 def _anchor_sid(state_file: str) -> str:
-    """生产者判活锚的 `sid` —— **每 state 互异**（`ECC-078AAECF33FB`）。
+    """生产者判活锚的 `sid` —— **每 state 绝对路径互异**（`ECC-078AAECF33FB` + 2026-12-31 修复）。
 
     `gk_write_claims.live()` 对每个 `sid` **只取最后一条** ⟹ 若生产者用**恒定** sid（如 `"satellite"`），
-    第二个 state 落锚即**顶掉**第一个 state 的锚 ⟹ 先者片静默失锚（回收面可误删）。故以 state 基名
-    派生（同仓内 state 基名唯一），前缀 `satellite:` 标明来源。
+    第二个 state 落锚即**顶掉**第一个 state 的锚 ⟹ 先者片静默失锚（回收面可误删）。
+    2026-12-31：原实现只取 state **基名**（声称「同仓内 state 基名唯一」）—— 实测不成立：多 tmp /
+    沙箱 / worktree 副本同名 `.gatekeeper.state` 共用同一 sid ⟹ 后写者顶掉先者（xdist 并发下
+    `test_spillover_leaf_has_ttl_and_reclaim_sees_finding` 偶发「片仍被 live claim 持有却被判整片
+    可回收」）。改为「基名 + 绝对路径 sha256 前 12 位」⟹ 每 state 一 sid（保留 `satellite:` 前缀可读）。
     """
-    base = os.path.basename(str(state_file).rstrip("/\\")) or "state"
-    return "satellite:" + base
+    p = os.path.abspath(str(state_file).rstrip("/\\"))
+    base = os.path.basename(p) or "state"
+    h = hashlib.sha256(p.encode("utf-8", "replace")).hexdigest()[:12]
+    return "satellite:%s:%s" % (base, h)
 
 
 def claim_anchor(state_file: str, sid: str = "satellite", ttl_s: int = 0,

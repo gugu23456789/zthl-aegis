@@ -20,12 +20,12 @@ updated: 2026-11-02
 | CLI 行数 | 13499 | `wc -l gatekeeper-cli.sh` |
 | CLI 命令数 | 53 | `^_CMD_REG[` 计数 |
 | 红队站点 | 16 | `gk_chain.py` 的 `Step("RED-*")` |
-| 自检检查函数 | 45 | `gk_self_check.py` 的 `def check_*` |
-| references 公开 md | 29 | `git ls-files references/*.md`（顶层，扣除导出排除面） |
+| 自检检查函数 | 46 | `gk_self_check.py` 的 `def check_*` |
+| references 公开 md | 31 | `git ls-files references/*.md`（顶层，扣除导出排除面） |
 | 子代理角色 | 9 | `subagent_runner.ROLE_TOOLS` |
 | hook R0 门禁 | Gate R0.1–R0.25（25 个） | `pre_tool_hook.py` 的 `Gate R0.N` |
 | 红队向量 | 198 | `references/red-vectors.json` |
-| 情报源 | 24 | `references/red-intel-sources.json` |
+| 情报源 | 25 | `references/red-intel-sources.json` |
 | 测试门 full 墙钟（中位） | 1522.85 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
 | 测试门 full 预算 | 3000 s | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
 | 测试门 full 结果（最近） | 8102 passed / 3 failed / 7 errors | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
@@ -37,8 +37,8 @@ updated: 2026-11-02
 | 基准基线时间 | 2026-12-29 | `references/measurements.json`（`gk_measure_collect.py`：test-gate 日志 + bench 基线） |
 | 基准套件场景分布 | state 12 / satellite 6 / gate 10 / release 2 / runtime 8 / chain 4 | `references/bench-baseline.json`（六套逐套场景数） |
 | 基准场景总数 | 42 | `references/bench-baseline.json`（六套合计） |
-| 机制数 | 29 | `references/mechanism-registry.json` |
-| bench 认领 / 豁免 / 孤儿声明 | 8 / 21 / 1 | registry 的 `bench.map` / `bench.waivers` / `bench.orphans` |
+| 机制数 | 31 | `references/mechanism-registry.json` |
+| bench 认领 / 豁免 / 孤儿声明 | 8 / 23 / 1 | registry 的 `bench.map` / `bench.waivers` / `bench.orphans` |
 | bench 绝对不变量 | 5 | `gk_bench_compare._INV`（形状判据，不吃基线） |
 | 导出排除面 | 89 | `references/oss-export-whitelist.json`（四类合计） |
 | SDK verbs | 19 | `schema/gk-sdk-1.json` |

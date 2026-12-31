@@ -33,7 +33,7 @@ updated: 2026-12-23
 | 事实 | 值 | 来源（可复算） |
 |:--|:--|:--|
 | 入口脚本 | `gk_self_check.py` | `references/mechanism-registry.json` |
-| 公开函数 | 48（self_check 48） | `^def <name>` 计数（入口脚本合计） |
+| 公开函数 | 49（self_check 49） | `^def <name>` 计数（入口脚本合计） |
 | CLI 入口 | `self-check` | `gatekeeper-cli.sh`（`_CMD_REG` 或早期 case 分派） |
 | 测试 | `scripts/test_gk_self_check.py` | `scripts/` |
 | 校验 | `python scripts/gk_mechanism_docs.py --check --id self-check` | 本闸自身 |

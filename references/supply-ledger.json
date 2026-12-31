@@ -1,0 +1,46 @@
+{
+  "schema": "gk-supply-ledger/1",
+  "what": "三方物哈希取证账（2026-12-29 首次入账，来源匿名代指）。纪律：只登记本仓会实际引入的产物；source 必填；同 id 异内容拒绝覆盖。",
+  "items": [
+    {
+      "id": "official-av-skill-1.0.0",
+      "sha256": "68e8f7e0ed9627277dd3a95815765645c3bacd03453704e3ae68eda35be4b047",
+      "size": 14731,
+      "source": "https://www.cverc.org.cn/zxdt/CVAP-Skill.zip",
+      "note": "官方渠道公开技能包 1.0.0（2026-12-29 获取）；发布方未公布哈希，本值为首次获取锚；解压含 .idea/ 工程残留（事实记录）",
+      "recorded_at": "2026-12-29T21:04:00+08:00"
+    },
+    {
+      "id": "official-av-skill-doc-20261229",
+      "sha256": "f19c5b6bb6ead9034838f3199a43dcd15d31ddad0bd4a9159364f97e130c1d23",
+      "size": 729063,
+      "source": "https://www.cverc.org.cn/zxdt/CVAP-Skill%20instructions.pdf",
+      "note": "配套使用说明 PDF（2026-12-29 版）",
+      "recorded_at": "2026-12-29T21:06:00+08:00"
+    },
+    {
+      "id": "repo-dist-v0.9.3",
+      "sha256": "e7b9c81cf824932e858776feb2ad1eb23c100ad35ad58a48c8695d1c0f7a755c",
+      "size": 3941281,
+      "source": "local-build:dist/zthl-aegis-v0.9.3.zip",
+      "note": "仓内既有发布归档（历史产物；入账用于 L0 覆盖率门基线）",
+      "recorded_at": "2026-12-29T22:00:00+08:00"
+    },
+    {
+      "id": "repo-dist-v0.9.4",
+      "sha256": "654f98c85f129ebac8e1333bf670bf1b19eb37dcc4ff2df3dd031181061e1600",
+      "size": 3987887,
+      "source": "local-build:dist/zthl-aegis-v0.9.4.zip",
+      "note": "仓内既有发布归档（历史产物；入账用于 L0 覆盖率门基线）",
+      "recorded_at": "2026-12-29T22:00:00+08:00"
+    },
+    {
+      "id": "vendor-bashpy-migrate-0.4.0",
+      "sha256": "45dfd03b2e4f6798447f606403cc932aa9353c0db6e4a958f2b0e5b048c55f7e",
+      "size": 42808,
+      "source": "vendor:vendor/bashpy/zthl_bashpy_migrate-0.4.0-py3-none-any.whl",
+      "note": "仓内既有 vendored wheel（入账用于 L0 覆盖率门基线）",
+      "recorded_at": "2026-12-29T22:00:00+08:00"
+    }
+  ]
+}

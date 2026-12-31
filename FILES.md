@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1066 个文件。**
+**共 1073 个文件。**
 
 ## 索引生成物
 
@@ -182,6 +182,7 @@
 - [references/comment-integrity-baseline.json](references/comment-integrity-baseline.json) — JSON 数据
 - [references/comment-template.md](references/comment-template.md) — 注释模板与写作规格（COMMENT-TEMPLATE）
 - [references/comment-templates.json](references/comment-templates.json) — JSON 数据
+- [references/crypto-agility.md](references/crypto-agility.md) — 加密敏捷层（Crypto Agility）—— 算法提供者注册表与生命周期
 - [references/delivery-pipeline.md](references/delivery-pipeline.md) — 交付流水线（合并 · 测试 · 发布 · 节奏）
 - [references/doc-align-contracts.json](references/doc-align-contracts.json) — JSON 数据
 - [references/ecc-write-spec.md](references/ecc-write-spec.md) — ECC 写入规范（正本）
@@ -225,6 +226,8 @@
 - [references/stages.md](references/stages.md) — Stage Guide (0–5)
 - [references/standard-maintenance-module.md](references/standard-maintenance-module.md) — 标准维护模块（自愈层）
 - [references/superagent-comparison.md](references/superagent-comparison.md) — 与 dsh Super-agent 的一手材料对照
+- [references/supply-ledger.json](references/supply-ledger.json) — JSON 数据
+- [references/supply.md](references/supply.md) — 三方物取证与机检（Supply Verify · 分层）
 - [references/template-registries.json](references/template-registries.json) — JSON 数据
 - [references/violation-charter.md](references/violation-charter.md) — 违约定义与处置条例（v1，2026-11-11 定稿）
 - [references/wasm-checklist.json](references/wasm-checklist.json) — JSON 数据
@@ -354,6 +357,7 @@
 - [scripts/gk_cron_model_radar.py](scripts/gk_cron_model_radar.py) — Python 模块
 - [scripts/gk_cron_night_batch.py](scripts/gk_cron_night_batch.py) — Python 模块
 - [scripts/gk_cron_seed.py](scripts/gk_cron_seed.py) — Python 模块
+- [scripts/gk_crypto_alg.py](scripts/gk_crypto_alg.py) — Python 模块
 - [scripts/gk_crypto_cli.py](scripts/gk_crypto_cli.py) — Python 模块
 - [scripts/gk_dbg.py](scripts/gk_dbg.py) — Python 模块
 - [scripts/gk_defect_gen.py](scripts/gk_defect_gen.py) — Python 模块
@@ -503,6 +507,7 @@
 - [scripts/gk_state_wal.py](scripts/gk_state_wal.py) — Python 模块
 - [scripts/gk_suba_tiers.py](scripts/gk_suba_tiers.py) — Python 模块
 - [scripts/gk_subagent_report.py](scripts/gk_subagent_report.py) — Python 模块
+- [scripts/gk_supply_verify.py](scripts/gk_supply_verify.py) — Python 模块
 - [scripts/gk_swe_rb_loader.py](scripts/gk_swe_rb_loader.py) — Python 模块
 - [scripts/gk_task_gate.py](scripts/gk_task_gate.py) — Python 模块
 - [scripts/gk_template_audit.py](scripts/gk_template_audit.py) — Python 模块
@@ -703,6 +708,7 @@
 - [scripts/test_gk_cron_per_state.py](scripts/test_gk_cron_per_state.py) — Python 模块
 - [scripts/test_gk_cron_seed.py](scripts/test_gk_cron_seed.py) — T5 seed：cron 作业可重建（2026-11-14）。红先：seed 脚本落刀前本模块 ImportError。
 - [scripts/test_gk_cross_domain_dup.py](scripts/test_gk_cross_domain_dup.py) — Python 模块
+- [scripts/test_gk_crypto_alg.py](scripts/test_gk_crypto_alg.py) — test_gk_crypto_alg.py — CA1 红先臂（2026-12-31，锚 ECC-8149BF3E44FE）：算法提供者注册表。
 - [scripts/test_gk_crypto_cli.py](scripts/test_gk_crypto_cli.py) — test_gk_crypto_cli.py — B8 红先（2026-10-27，锚 RED-MIGRATE-INLINE）
 - [scripts/test_gk_dbg_shard.py](scripts/test_gk_dbg_shard.py) — Python 模块
 - [scripts/test_gk_discover_archive.py](scripts/test_gk_discover_archive.py) — Python 模块
@@ -1018,6 +1024,7 @@
 - [scripts/test_gk_subagent_model_chain.py](scripts/test_gk_subagent_model_chain.py) — Python 模块
 - [scripts/test_gk_subagent_tooldiag.py](scripts/test_gk_subagent_tooldiag.py) — 子代理工具诊断可观测性红先臂（ECC-7A3BF1148812 / ECC-128772BC3F1D）。
 - [scripts/test_gk_subagent_unlogged.py](scripts/test_gk_subagent_unlogged.py) — Python 模块
+- [scripts/test_gk_supply_verify.py](scripts/test_gk_supply_verify.py) — Python 模块
 - [scripts/test_gk_swe_rb_loader.py](scripts/test_gk_swe_rb_loader.py) — test_gk_swe_rb_loader.py — swe-rb 插件加载安全网测试（2026-08-31）。
 - [scripts/test_gk_tamper_detect.py](scripts/test_gk_tamper_detect.py) — Python 模块
 - [scripts/test_gk_task_gate.py](scripts/test_gk_task_gate.py) — test_gk_task_gate.py -- Tests for gk_task_gate.py（入站窄任务数据管道节点，F-REV-21）

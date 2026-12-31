@@ -355,7 +355,7 @@ C4 是 2026-11-16 补的：此前数字靠手填，写错也能通过（首版�
 | 事实 | 值 | 来源（可复算） |
 |:--|:--|:--|
 | 入口脚本 | `gk_release_preflight.py` · `gk_public_bridge.py` · `gk_release_notes.py` · `gk_repo_index.py` · `gk_list_registry.py` | `references/mechanism-registry.json` |
-| 公开函数 | 58（release_preflight 28 / public_bridge 10 / release_notes 9 / repo_index 9 / list_registry 2） | `^def <name>` 计数（入口脚本合计） |
+| 公开函数 | 59（release_preflight 29 / public_bridge 10 / release_notes 9 / repo_index 9 / list_registry 2） | `^def <name>` 计数（入口脚本合计） |
 | CLI 入口 | — | `gatekeeper-cli.sh`（`_CMD_REG` 或早期 case 分派） |
 | 测试 | `scripts/test_gk_release_preflight.py` · `scripts/test_gk_public_bridge.py` · `scripts/test_gk_release_notes.py` · `scripts/test_pack_release.py` | `scripts/` |
 | 校验 | `python scripts/gk_mechanism_docs.py --check --id release-pipeline` | 本闸自身 |

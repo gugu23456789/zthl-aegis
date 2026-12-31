@@ -46,6 +46,9 @@ else
   echo "(skipped: plan_lint 属质询前置 pw-sn，见 CI 的 plan-gate 作业)"
 fi
 
+echo "== supply ledger gate (L0) =="
+"$PY" scripts/gk_supply_verify.py check-tree
+
 echo "== sdk-contract drift gate =="
 # S4（2026-12-22）：`--check` **必须**放在 CI_PLAN_LINT 条件块之外 —— 放进条件块会
 # 默认整段跳过，漂移门以「绿」的形态静默失效（R8 同族）。
@@ -89,6 +92,7 @@ smoke_tests=(
   scripts/test_gk_sdk_limits.py
   scripts/test_gk_sdk_cli_parity.py
   scripts/test_gk_sdk_quickstart.py
+  scripts/test_gk_supply_verify.py
   scripts/test_gk_sdk_isolation.py
   scripts/test_moa_essay_view.py
   scripts/test_gk_sdk_review_aggregate.py

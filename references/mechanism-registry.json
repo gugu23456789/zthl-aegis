@@ -58,7 +58,9 @@
       "measure-collect": "测量汇总器（消费 bench 基线与 test-gate 日志），本身不是被测量机制",
       "sdk-gap": "SDK 差距清单生成，离线",
       "xplat-audit": "静态一致性审计（AST 只读）：不测自己；验收面 = 自身单测 + `--sync` 的 check:xplat 复检",
-      "bench-chain": "bench 基础设施自身（采集/对比工具），不测自己"
+      "bench-chain": "bench 基础设施自身（采集/对比工具），不测自己",
+      "supply-verify": "三方物离线取证/静态体检工具（L0 哈希比对、L1 静态体检、L2 外部查询骨架）：按需触发，无运行期热路径与性能面（2026-12-31）",
+      "crypto-agility": "加密敏捷层（签名算法提供者注册表 + 生命周期数据表）：纯内存查表，无运行期热路径与性能面（2026-12-31）"
     },
     "orphans": {
       "chain:chain-review": "认领机制（paper-neighbors）属私仓导出排除面，公开包不含该机制"
@@ -79,10 +81,10 @@
         "scope": "comments-only"
       },
       "release-pipeline": {
-        "head": "56081d7bc8b35c4040c0ec35435708b821d5b6fb",
+        "head": "469ef64aac7e8003e7198de6982df4554bbd5e76",
         "at": "2026-12-30",
-        "reason": "入口有真实逻辑改动（F4 导出清单 + release_triangulation 三面对账），但基线场景集合与 bench.map 均未变（机器可验）",
-        "prev": "e4c27640",
+        "reason": "入口有真实逻辑改动（新增 bench_workflow_artifacts 预检项：workflow 产物名一致性），基线场景集合与 bench.map 未变（机器可验）",
+        "prev": "56081d7bc8b35c4040c0ec35435708b821d5b6fb",
         "scope": "scenarios-unchanged"
       },
       "state-write-path": {
@@ -616,6 +618,32 @@
       "cli": [],
       "tests": [
         "scripts/test_gk_bench_chain.py"
+      ],
+      "origin": "auto"
+    },
+    {
+      "id": "supply-verify",
+      "title": "三方物哈希取证与机检（L0 强制 / L1 建议 / L2 可选）",
+      "doc": "references/supply.md",
+      "entrypoints": [
+        "scripts/gk_supply_verify.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_supply_verify.py"
+      ],
+      "origin": "auto"
+    },
+    {
+      "id": "crypto-agility",
+      "title": "加密敏捷层：签名算法提供者注册表与生命周期数据表（CA1）",
+      "doc": "references/crypto-agility.md",
+      "entrypoints": [
+        "scripts/gk_crypto_alg.py"
+      ],
+      "cli": [],
+      "tests": [
+        "scripts/test_gk_crypto_alg.py"
       ],
       "origin": "auto"
     }

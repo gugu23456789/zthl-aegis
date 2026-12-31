@@ -132,6 +132,72 @@ def _scan_json_log(path, cap=None, line_max: int = _AMP_LINE_MAX):
     return total, bad, last_ts, {"bytes": read, "size": size, "truncated": truncated}
 
 
+# ── 调用参数归一 / 守卫 / 自动补全（2026-12-31；治「空串 Path('')=='.'」假象）─────
+# 病象（实测）：程序化调用 `run_all(state, skill, "", "", "")` 传空 key 路径时，
+#   `Path("") == Path(".")` 命中「存在」⟹ 对**当前目录** read_text 抛 IsADirectoryError
+#   ⟹ key_integrity 报 `FAIL read_error`（错参造成的假红，不是密钥被篡改）。
+# 纪律：空串参数一律归为「未提供」（`""`），绝不让 `Path("")` 落成 `.`；路径参数统一走
+#   `gk_host_paths` 跨宿主归一单源；缺省参数自动补全（显式 > env > 技能根自定位/默认落点）；
+#   成对参数只给一半 ⟹ 具名 `params_incomplete`（不落成误导性 read_error）。
+def _norm_param_path(raw) -> str:
+    """路径参数归一：strip → expanduser → 跨宿主形态 → abspath；空/空白 ⟹ `""`。
+
+    跨宿主形态单源 = `gk_host_paths.win_abs_to_wsl` + `native_root`（`C:\\x` ⇄ `/mnt/c/x`）；
+    单源不可导入时回退标准库 expanduser（不静默改变语义）。
+    """
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    try:
+        from gk_host_paths import native_root, win_abs_to_wsl
+        s = native_root(win_abs_to_wsl(os.path.expanduser(s)))
+    except Exception:  # noqa: BLE001 — 边界：单源缺失回退标准库
+        s = os.path.expanduser(s)
+    return os.path.abspath(s)
+
+
+def _state_path_param(state_path: str):
+    """state_path 归一 → `Path`；空参 ⟹ `None`（调用方给具名 MISSING/FAIL，不落成 `.`）。"""
+    sp = _norm_param_path(state_path)
+    return Path(sp) if sp else None
+
+
+def _resolve_selfcheck_params(state_path: str, skill_dir: str, key_meta: str = "",
+                              key_integrity: str = "", audit_key_dir: str = "") -> dict:
+    """自检入参**归一 + 自动补全**（优先级：显式 > env > 技能根自定位/默认落点）。
+
+    - `skill_dir`：显式 > `GK_SKILL_DIR` > 本模块所在技能根；
+    - `state_path`：显式 > `STATE_FILE` > `<skill_dir>/.gatekeeper.state`
+      （与 `gk_state_route.resolve_state` 的缺省优先级逐字同源）；
+    - key 三参：显式 > `_KEY_META`/`_KEY_INTEGRITY`/`_AUDIT_KEY_DIR` >
+      `<skill_dir>/.keys/{key-meta.json,.key-integrity.sha256}`（与 CLI `_KEY_META` 等
+      默认落点逐字同源）；**成对补全**：只给其一时从同目录派生另一半，不混用两处目录。
+    """
+    root = str(Path(__file__).resolve().parent.parent)
+    skill = (_norm_param_path(skill_dir)
+             or _norm_param_path(os.environ.get("GK_SKILL_DIR", "")) or root)
+    state = (_norm_param_path(state_path)
+             or _norm_param_path(os.environ.get("STATE_FILE", ""))
+             or os.path.join(skill, ".gatekeeper.state"))
+    keys = os.path.join(skill, ".keys")
+    km = (_norm_param_path(key_meta)
+          or _norm_param_path(os.environ.get("_KEY_META", "")))
+    ki = (_norm_param_path(key_integrity)
+          or _norm_param_path(os.environ.get("_KEY_INTEGRITY", "")))
+    kd = (_norm_param_path(audit_key_dir)
+          or _norm_param_path(os.environ.get("_AUDIT_KEY_DIR", "")))
+    if km and not ki:
+        ki = os.path.join(os.path.dirname(km), ".key-integrity.sha256")
+    elif ki and not km:
+        km = os.path.join(os.path.dirname(ki), "key-meta.json")
+    if not kd:
+        kd = os.path.dirname(km) if km else keys
+    return {"state_path": state, "skill_dir": skill,
+            "key_meta": km or os.path.join(keys, "key-meta.json"),
+            "key_integrity": ki or os.path.join(keys, ".key-integrity.sha256"),
+            "audit_key_dir": kd}
+
+
 # ---------------------------------------------------------------------------
 # Individual check functions — each returns a dict with "check" and "status"
 # ---------------------------------------------------------------------------
@@ -139,9 +205,17 @@ def _scan_json_log(path, cap=None, line_max: int = _AMP_LINE_MAX):
 def check_state_file(state_path: str) -> dict:
     """Check state file existence and JSON validity with 'stage' field."""
     result = {"check": "state_file"}
-    p = Path(state_path)
+    p = _state_path_param(state_path)
+    if p is None:
+        result["status"] = "MISSING"
+        result["detail"] = "state_path 未提供（空参数）"
+        return result
     if not p.exists():
         result["status"] = "MISSING"
+        return result
+    if not p.is_file():
+        result["status"] = "FAIL"
+        result["detail"] = "not_a_file: state_path=%s" % p
         return result
     try:
         with open(p, "r", encoding="utf-8") as f:
@@ -163,10 +237,18 @@ def check_state_file(state_path: str) -> dict:
 def check_gate_data(state_path: str) -> dict:
     """Parse gate_data and report rejected edits / needs_analysis / block_log."""
     result = {"check": "gate_data"}
-    p = Path(state_path)
+    p = _state_path_param(state_path)
+    if p is None:
+        result["status"] = "FAIL"
+        result["detail"] = "state_path 未提供（空参数）"
+        return result
     if not p.exists():
         result["status"] = "FAIL"
         result["detail"] = "state_file_not_found"
+        return result
+    if not p.is_file():
+        result["status"] = "FAIL"
+        result["detail"] = "not_a_file: state_path=%s" % p
         return result
     try:
         with open(p, "r", encoding="utf-8") as f:
@@ -197,10 +279,18 @@ def check_gate_data(state_path: str) -> dict:
 def check_checksum(state_path: str) -> dict:
     """Verify SHA256 checksum integrity of gate_data."""
     result = {"check": "checksum_integrity"}
-    p = Path(state_path)
+    p = _state_path_param(state_path)
+    if p is None:
+        result["status"] = "FAIL"
+        result["detail"] = "state_path 未提供（空参数）"
+        return result
     if not p.exists():
         result["status"] = "FAIL"
         result["detail"] = "state_file_not_found"
+        return result
+    if not p.is_file():
+        result["status"] = "FAIL"
+        result["detail"] = "not_a_file: state_path=%s" % p
         return result
     try:
         with open(p, "r", encoding="utf-8") as f:
@@ -251,10 +341,32 @@ def check_hmac_key() -> dict:
 
 
 def check_key_integrity(key_meta: str, key_integrity: str, audit_key_dir: str) -> dict:
-    """Verify Ed25519 key pair integrity via SHA256 and pubkey fingerprints."""
+    """Verify Ed25519 key pair integrity via SHA256 and pubkey fingerprints.
+
+    2026-12-31：空参守卫 + 路径归一 + 成对完整性检测 —— 空串不再被 `Path("") == "."`
+    当作当前目录（曾致 `FAIL read_error` 假红）；未配置 ⟹ PASS（无钥可查）；只给一半 ⟹
+    具名 `params_incomplete`；给了目录 ⟹ 具名 `not_a_file`。
+    """
     result = {"check": "key_integrity"}
-    meta_p = Path(key_meta)
-    integ_p = Path(key_integrity)
+    km = _norm_param_path(key_meta)
+    ki = _norm_param_path(key_integrity)
+    kd = _norm_param_path(audit_key_dir)
+    if not km and not ki:
+        result["status"] = "PASS"
+        result["detail"] = "no key-meta configured（参数未提供 — nothing to check）"
+        return result
+    if not km or not ki:
+        result["status"] = "FAIL"
+        result["detail"] = ("params_incomplete: key_meta 与 key_integrity 须成对提供"
+                            "（得 key_meta=%r key_integrity=%r）" % (km, ki))
+        return result
+    meta_p = Path(km)
+    integ_p = Path(ki)
+    for _label, _p in (("key_meta", meta_p), ("key_integrity", integ_p)):
+        if _p.exists() and not _p.is_file():
+            result["status"] = "FAIL"
+            result["detail"] = "not_a_file: %s=%s（须为普通文件）" % (_label, _p)
+            return result
     if not meta_p.exists():
         result["status"] = "PASS"
         result["detail"] = "no key-meta yet (nothing to check)"
@@ -282,10 +394,19 @@ def check_key_integrity(key_meta: str, key_integrity: str, audit_key_dir: str) -
         result["status"] = "FAIL"
         result["detail"] = "key-meta parse error"
         return result
+    kd = kd or str(meta_p.parent)      # 空 audit_key_dir 不得落成 cwd 相对路径
     for ktype in ("context_ed25519", "audit_ed25519"):
         base = ktype.replace("_ed25519", "")
-        pub_path = Path(audit_key_dir) / base / f"{base}_ed25519.pub"
-        if pub_path.exists():
+        # 2026-12-31：真实落点 = `.keys/<base>_ed25519.pub`（扁平）；旧判据查
+        #   `.keys/<base>/<base>_ed25519.pub`（子目录）在生产恒不命中 ⟹ 指纹校验静默空转。
+        #   两者都查（扁平优先；子目录保留给既有单测夹具），命中即校验。
+        pub_path = None
+        for cand in (Path(kd) / f"{base}_ed25519.pub",
+                     Path(kd) / base / f"{base}_ed25519.pub"):
+            if cand.exists():
+                pub_path = cand
+                break
+        if pub_path is not None:
             fp = hashlib.sha256(pub_path.read_bytes()).hexdigest()
             expected_fp = meta.get(ktype, {}).get("fingerprint", "")
             if expected_fp and fp != expected_fp:
@@ -1100,13 +1221,21 @@ def _bad_verify_kinds(vsrc: str) -> list:
     return sorted({k for k in _verify_source_kinds(vsrc) if k not in _VERIFY_SOURCES})
 
 
-def _bad_commits(vsrc: str) -> list:
-    """`commit:` 段中无 sha 或 sha 仓内不可解析（`git cat-file -e <sha>^{commit}`）的条目。
+def _bad_commits(vsrc: str, state_path: str = "") -> list:
+    """`commit:` 段中无 sha 或 sha **在候选仓均不可解析**的条目。
 
-    仓库根 = 本文件父目录的父目录（skill/worktree 根）。git 异常（不可用/超时）→ 跳过该段
-    （不误判为编造）。返回条目为缺失的 sha 或 `"no-sha"`。
+    2026-12-31（单源复用，P1 ecc_form 假红修复）：可解析性判据**委托** `gk_finding`
+    （`_candidate_repos` / `_commit_resolvable`，owner 2026-10-15「ECC-finding 全过程默认
+    支持跨仓」的单一事实源）—— 原实现在本文件重写了一份「只查本技能仓」的 `git cat-file`
+    ⟹ 他仓（如 `git-workflow`）修复合法的 `commit:<sha>` 被误报「不可解析」（实测
+    `ECC-089B119AAE2A` / `ECC-DEA0DA936E1F` 的 commit 在 git-workflow 仓可解析）。
+    单源不可导入/异常 → 跳过该段（不误判为编造）。返回条目为缺失的 sha 或 `"no-sha"`。
     """
-    repo = str(Path(__file__).resolve().parent.parent)
+    try:
+        import gk_finding as GF
+        repos = GF._candidate_repos(state_path) or [str(Path(__file__).resolve().parent.parent)]
+    except Exception:  # noqa: BLE001 — 边界：单源不可用不臆造「编造 sha」
+        return []
     bad = []
     for part in (vsrc or "").split(";"):
         part = part.strip()
@@ -1119,11 +1248,10 @@ def _bad_commits(vsrc: str) -> list:
             continue
         sha = m.group(0)
         try:
-            r = subprocess.run(["git", "-C", repo, "cat-file", "-e", sha + "^{commit}"],
-                               capture_output=True, timeout=10)
-        except Exception:
+            ok = GF._commit_resolvable(sha, repos)
+        except Exception:  # noqa: BLE001 — 边界：git 异常按不可判跳过
             continue
-        if r.returncode != 0:
+        if not ok:
             bad.append(sha)
     return bad
 
@@ -1207,7 +1335,7 @@ def check_ecc_form(state_path: str) -> dict:
                         _bk = ["<no-structured-source>"]
                     if _bk:
                         bad_vsrc.append("%s:%s" % (f.get("id", "?"), ",".join(_bk)))
-                    _bc = _bad_commits(vsrc)
+                    _bc = _bad_commits(vsrc, state_path)
                     if _bc:
                         bad_commit.append("%s:%s" % (f.get("id", "?"), ",".join(_bc)))
         if bad_co or bad_rk or bad_close or bad_srcq or bad_vsrc or bad_commit:
@@ -3340,7 +3468,19 @@ _install_check_isolation()
 
 def run_all(state_path: str, skill_dir: str,
             key_meta: str = "", key_integrity: str = "", audit_key_dir: str = "") -> dict:
-    """Run all self-checks and return aggregated result."""
+    """Run all self-checks and return aggregated result.
+
+    2026-12-31：入参先过 `_resolve_selfcheck_params`（归一 + 自动补全，空参不再落成 `.`）；
+    `skill_dir` 不存在/非目录 ⟹ 具名 `params_invalid` FAIL（参数完整性检测，不跑半残检查）。
+    """
+    _p = _resolve_selfcheck_params(state_path, skill_dir, key_meta, key_integrity, audit_key_dir)
+    state_path, skill_dir = _p["state_path"], _p["skill_dir"]
+    key_meta, key_integrity, audit_key_dir = (
+        _p["key_meta"], _p["key_integrity"], _p["audit_key_dir"])
+    if not os.path.isdir(skill_dir):
+        return {"ok": False, "issues": 1,
+                "checks": [{"check": "params", "status": "FAIL",
+                            "detail": "params_invalid: skill_dir 不存在或不是目录: %s" % skill_dir}]}
     issues = 0
     checks = []
 
@@ -3659,6 +3799,13 @@ def run_all(state_path: str, skill_dir: str,
         issues += 1
     checks.append(r)
 
+    # 48. 三方物哈希账覆盖率（L0 强制，2026-12-29）— git 跟踪的归档/二进制必须能在
+    #     references/supply-ledger.json 按 sha256 找到；缺账 ⟹ FAIL（先 record 再入仓）。
+    r = check_supply_ledger(skill_dir)
+    if r["status"] == "FAIL":
+        issues += 1
+    checks.append(r)
+
     return {"ok": True, "issues": issues, "checks": checks}
 
 
@@ -3693,6 +3840,38 @@ def check_docs_analysis_untracked(skill_dir: str) -> dict:
         })
     else:
         result.update({"status": "PASS", "detail": "docs/analysis 无未跟踪产物"})
+    return result
+
+
+def check_supply_ledger(skill_dir: str) -> dict:
+    """三方物哈希账覆盖率门（L0，2026-12-29）：git 跟踪的归档/二进制须在账本有记录。
+
+    复用 gk_supply_verify.check_tree（单一实现）；无账本文件或非 git 仓库时 SKIP。
+    """
+    result = {"check": "supply_ledger"}
+    repo = skill_dir or "."
+    ledger = os.path.join(repo, "references", "supply-ledger.json")
+    if not os.path.isfile(ledger):
+        result.update({"status": "SKIP", "detail": "无 references/supply-ledger.json（未启用取证账）"})
+        return result
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import gk_supply_verify as _sv  # noqa: E402
+        r = _sv.check_tree(repo, ledger)
+    except Exception as e:  # noqa: BLE001
+        result.update({"status": "SKIP", "detail": "check_tree 不可用: %s" % e})
+        return result
+    if r.get("git_unavailable"):
+        result.update({"status": "SKIP", "detail": r.get("error", "git 不可用")})
+        return result
+    if r.get("ok"):
+        result.update({"status": "PASS",
+                       "detail": "仓内归档 %d 件全部在账本" % r.get("covered", 0)})
+    else:
+        result.update({"status": "FAIL",
+                       "detail": "仓内归档 %d 件未入账" % len(r.get("missing", [])),
+                       "missing": r.get("missing", []),
+                       "action": "先 python scripts/gk_supply_verify.py record <path> --id <id> --source <src>，再入仓"})
     return result
 
 
@@ -3812,39 +3991,43 @@ def check_sdk_log(state_path: str) -> dict:
     return result
 
 
-def main(argv=None):
-    """CLI entry point. Parses args and runs checks."""
-    state_path = os.environ.get("STATE_FILE", "")
-    skill_dir = os.environ.get("SKILL_DIR", "")
-    key_meta = os.environ.get("_KEY_META", "")
-    key_integrity = os.environ.get("_KEY_INTEGRITY", "")
-    audit_key_dir = os.environ.get("_AUDIT_KEY_DIR", "")
+def main(argv=None) -> int:
+    """CLI entry point. Parses args and runs checks.
 
+    2026-12-31（参数完整性）：未知 flag / flag 缺值 ⟹ rc=2 + 具名 JSON（原 `else: i += 1`
+    静默吞掉拼错参数）；缺省参数由 `run_all` 自动补全（显式 > env > 技能根自定位）。
+    """
+    opts = {
+        "state_path": os.environ.get("STATE_FILE", ""),
+        "skill_dir": os.environ.get("SKILL_DIR", ""),
+        "key_meta": os.environ.get("_KEY_META", ""),
+        "key_integrity": os.environ.get("_KEY_INTEGRITY", ""),
+        "audit_key_dir": os.environ.get("_AUDIT_KEY_DIR", ""),
+    }
+    _usage = ("usage: gk_self_check.py [--state-file F] [--skill-dir D] "
+              "[--key-meta F] [--key-integrity F] [--audit-key-dir D]")
+    _flag_dest = {"--state-file": "state_path", "--skill-dir": "skill_dir",
+                  "--key-meta": "key_meta", "--key-integrity": "key_integrity",
+                  "--audit-key-dir": "audit_key_dir"}
     args = list(sys.argv[1:] if argv is None else argv)
     i = 0
     while i < len(args):
-        if args[i] == "--state-file" and i + 1 < len(args):
-            state_path = args[i + 1]
-            i += 2
-        elif args[i] == "--skill-dir" and i + 1 < len(args):
-            skill_dir = args[i + 1]
-            i += 2
-        elif args[i] == "--key-meta" and i + 1 < len(args):
-            key_meta = args[i + 1]
-            i += 2
-        elif args[i] == "--key-integrity" and i + 1 < len(args):
-            key_integrity = args[i + 1]
-            i += 2
-        elif args[i] == "--audit-key-dir" and i + 1 < len(args):
-            audit_key_dir = args[i + 1]
-            i += 2
-        else:
-            i += 1
-
-    result = run_all(state_path, skill_dir, key_meta, key_integrity, audit_key_dir)
+        a = args[i]
+        if a not in _flag_dest:
+            print(json.dumps({"ok": False, "error": "unknown flag: %s" % a,
+                              "usage": _usage}, ensure_ascii=False))
+            return 2
+        if i + 1 >= len(args):
+            print(json.dumps({"ok": False, "error": "missing value for %s" % a,
+                              "usage": _usage}, ensure_ascii=False))
+            return 2
+        opts[_flag_dest[a]] = args[i + 1]
+        i += 2
+    result = run_all(opts["state_path"], opts["skill_dir"], opts["key_meta"],
+                     opts["key_integrity"], opts["audit_key_dir"])
     print(json.dumps(result, indent=2))
-    sys.exit(1 if result["issues"] > 0 else 0)
+    return 1 if result["issues"] > 0 else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

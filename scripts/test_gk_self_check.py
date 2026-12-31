@@ -1645,3 +1645,78 @@ class TestDependenciesLocalBin:
         row = [x for x in r["tools"] if x["tool"] == "markitdown"][0]
         assert row["state"] == "present" and str(md) in row["path"], row
 
+
+class TestSelfCheckParamGuards:
+    """2026-12-31：调用参数归一 / 守卫 / 自动补全（治「空串 Path('')=='.'」假象）。"""
+
+    def test_key_integrity_empty_params_pass_not_read_error(self):
+        """空参（未配置）⟹ PASS 而非 read_error（原 `Path("") == "."` 对目录 read_text 假红）。"""
+        from gk_self_check import check_key_integrity
+        r = check_key_integrity("", "", "")
+        assert r["status"] == "PASS", r
+        assert "read_error" not in r.get("detail", ""), r
+
+    def test_key_integrity_partial_params_named_incomplete(self, tmp_path):
+        """成对参数只给一半 ⟹ 具名 params_incomplete（不得落成 tampered/read_error）。"""
+        from gk_self_check import check_key_integrity
+        meta = tmp_path / "key-meta.json"
+        meta.write_text("{}", encoding="utf-8")
+        r = check_key_integrity(str(meta), "", "")
+        assert r["status"] == "FAIL" and "params_incomplete" in r["detail"], r
+
+    def test_key_integrity_directory_path_named_not_a_file(self, tmp_path):
+        """给了目录（非普通文件）⟹ 具名 not_a_file（原报 read_error）。"""
+        from gk_self_check import check_key_integrity
+        r = check_key_integrity(str(tmp_path), str(tmp_path / ".key-integrity.sha256"), str(tmp_path))
+        assert r["status"] == "FAIL" and "not_a_file" in r["detail"], r
+
+    def test_norm_param_path_empty_and_cross_host(self):
+        from gk_self_check import _norm_param_path
+        assert _norm_param_path("") == "" and _norm_param_path("   ") == ""
+        p = _norm_param_path("<home>\\key-meta.json")
+        assert p.endswith("key-meta.json") and "x" in p, p
+
+    def test_resolve_params_autofill_and_paired_keys(self, tmp_path):
+        """缺省参数自动补全（显式 > env > 技能根/默认落点）；成对 key 参数同目录派生。"""
+        import os
+        from gk_self_check import _resolve_selfcheck_params
+        root = str(Path(__file__).resolve().parent.parent)
+        p = _resolve_selfcheck_params("", "")
+        assert p["skill_dir"] == root, p
+        assert p["state_path"] == os.path.join(root, ".gatekeeper.state"), p
+        assert p["key_meta"].endswith(("key-meta.json",)), p
+        custom = tmp_path / "keys2" / "key-meta.json"
+        p2 = _resolve_selfcheck_params("", root, key_meta=str(custom))
+        assert p2["key_integrity"] == str(tmp_path / "keys2" / ".key-integrity.sha256"), p2
+        assert p2["audit_key_dir"] == str(tmp_path / "keys2"), p2
+
+    def test_bad_commits_uses_gk_finding_cross_repo_single_source(self, tmp_path, monkeypatch):
+        """`_bad_commits` 委托 `gk_finding._candidate_repos/_commit_resolvable`（禁第二份单仓实现）。"""
+        import gk_finding as GF
+        import gk_self_check as SC
+        monkeypatch.setattr(GF, "_candidate_repos", lambda state_path="": ["/repo-a", "/repo-b"])
+        seen = {}
+
+        def _res(sha, repos=None):
+            seen["repos"] = repos
+            return sha == "a" * 40
+        monkeypatch.setattr(GF, "_commit_resolvable", _res)
+        assert SC._bad_commits("commit:" + "a" * 40, str(tmp_path / "s.json")) == []
+        assert SC._bad_commits("commit:" + "b" * 40) == ["b" * 40]
+        assert seen.get("repos") == ["/repo-a", "/repo-b"], seen
+
+    def test_main_unknown_flag_and_missing_value_fail_loud(self, capsys):
+        import gk_self_check as SC
+        assert SC.main(["--bogus"]) == 2
+        out = capsys.readouterr().out
+        assert "unknown flag: --bogus" in out, out
+        assert SC.main(["--state-file"]) == 2
+        out = capsys.readouterr().out
+        assert "missing value for --state-file" in out, out
+
+    def test_run_all_invalid_skill_dir_named_params_invalid(self, tmp_path):
+        import gk_self_check as SC
+        out = SC.run_all(str(tmp_path / ".gatekeeper.state"), str(tmp_path / "no_such_dir"))
+        assert out["issues"] == 1 and out["checks"][0]["check"] == "params", out
+        assert "params_invalid" in out["checks"][0]["detail"], out
+
