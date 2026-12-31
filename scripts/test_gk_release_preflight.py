@@ -538,3 +538,16 @@ class TestBenchWorkflowArtifacts:
         (tmp_path / "x.yml").write_text("name: x\n", encoding="utf-8")
         monkeypatch.setattr(PF, "_WORKFLOW_DIR", tmp_path)
         assert PF.bench_workflow_artifacts_check()["status"] == "SKIP"
+
+
+class TestInstallSurface:
+    """install_surface：安装面清单陈旧必判红（2026-12-31 回环核对）。"""
+
+    def test_detects_stale_manifest(self, tmp_path, monkeypatch):
+        (tmp_path / "references").mkdir(parents=True)
+        (tmp_path / "references" / "install-surface.json").write_text(json.dumps(
+            {"schema": "gk-install-surface/1", "files": ["scripts/a.py"]}), encoding="utf-8")
+        (tmp_path / "b.txt").write_text("x", encoding="utf-8")
+        monkeypatch.setattr(PF, "ROOT", tmp_path)
+        r = PF.install_surface_check()
+        assert r["status"] == "FAIL" and "不一致" in r["detail"], r

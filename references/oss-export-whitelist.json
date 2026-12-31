@@ -3,107 +3,454 @@
   "what": "开源导出的排除面（单一事实源）：每条 = 谁被排除 + 为什么。消费方 = scripts/oss_scrub.py（is_excluded）；本文件自身随包导出，供第三方审计。`forbidden_exemptions` = 反查词的**文件级豁免**（哪些文件可带哪些词 + 为什么），由 export 的 forbidden 门禁消费。",
   "discipline": "白名单制（默认全拒、显式放行）；新增排除须在本文件写清 reason，禁止只在代码里加常量。豁免同理：必须写 reason 且只列词面，不得用通配放过整类词。",
   "exclude_prefixes": [
-    {"pattern": ".git/", "reason": "版本库内部对象；公开面走孤儿快照（单 commit、无历史）"},
-    {"pattern": ".keys/", "reason": "私钥/签名材料，永不导出"},
-    {"pattern": "references/red-scope.json", "reason": "红队自维护授权范围（授权 id / 资产清单 / 时间窗）：本机私有，不入库/不导出；公开模板见 references/red-scope.example.json"},
-    {"pattern": "references/gitnexus-skill-ports/", "reason": "PolyForm-Noncommercial 衍生文本，许可不兼容"},
-    {"pattern": "references/skill-ports/", "reason": "第三方技能移植文本，许可未逐项核实"},
-    {"pattern": "references/paper-venues/", "reason": "G3 会议评审口径档案（页数上限/决策权限/评审字段/分轨清单）：公开即把仓库与「在投哪个会议」连起来（双盲禁「投稿事实外泄」）；由 U16 机检臂发现此前漏入包"},
-    {"pattern": "docs/", "reason": "docs 全目录为内部计划/评审/备份，整体不随开源发布"},
-    {"pattern": "dist/", "reason": "构建/发布产物（wheel zip、SHA256SUMS、bench 输出）：可由 CI 重建，不入公开包（v0.9.6.9 导出实测：此前被 git ls-files 带出）"},
-    {"pattern": "amp/", "reason": "仓内遗留 AMP 日志落点（现行落点 = <仓>/.zthl/amp，见 zthl/acp/amp.py）；运行日志含本机时间/工具名，不入公开包"},
-    {"pattern": ".zthl/", "reason": "AMP 观测面落点（LogRecord 六类日志），运行期产物不入公开包"},
-    {"pattern": "node_modules/", "reason": "第三方依赖：体积与许可均不入包"},
-    {"pattern": "__pycache__/", "reason": "字节码缓存"},
-    {"pattern": ".pytest_cache/", "reason": "测试缓存"}
+    {
+      "pattern": ".git/",
+      "reason": "版本库内部对象；公开面走孤儿快照（单 commit、无历史）"
+    },
+    {
+      "pattern": ".keys/",
+      "reason": "私钥/签名材料，永不导出"
+    },
+    {
+      "pattern": "references/red-scope.json",
+      "reason": "红队自维护授权范围（授权 id / 资产清单 / 时间窗）：本机私有，不入库/不导出；公开模板见 references/red-scope.example.json"
+    },
+    {
+      "pattern": "references/gitnexus-skill-ports/",
+      "reason": "PolyForm-Noncommercial 衍生文本，许可不兼容"
+    },
+    {
+      "pattern": "references/skill-ports/",
+      "reason": "第三方技能移植文本，许可未逐项核实"
+    },
+    {
+      "pattern": "references/paper-venues/",
+      "reason": "G3 会议评审口径档案（页数上限/决策权限/评审字段/分轨清单）：公开即把仓库与「在投哪个会议」连起来（双盲禁「投稿事实外泄」）；由 U16 机检臂发现此前漏入包"
+    },
+    {
+      "pattern": "docs/",
+      "reason": "docs 全目录为内部计划/评审/备份，整体不随开源发布"
+    },
+    {
+      "pattern": "dist/",
+      "reason": "构建/发布产物（wheel zip、SHA256SUMS、bench 输出）：可由 CI 重建，不入公开包（v0.9.6.9 导出实测：此前被 git ls-files 带出）"
+    },
+    {
+      "pattern": "amp/",
+      "reason": "仓内遗留 AMP 日志落点（现行落点 = <仓>/.zthl/amp，见 zthl/acp/amp.py）；运行日志含本机时间/工具名，不入公开包"
+    },
+    {
+      "pattern": ".zthl/",
+      "reason": "AMP 观测面落点（LogRecord 六类日志），运行期产物不入公开包"
+    },
+    {
+      "pattern": "node_modules/",
+      "reason": "第三方依赖：体积与许可均不入包"
+    },
+    {
+      "pattern": "__pycache__/",
+      "reason": "字节码缓存"
+    },
+    {
+      "pattern": ".pytest_cache/",
+      "reason": "测试缓存"
+    }
   ],
   "exclude_suffixes": [
-    {"pattern": ".lock", "reason": "依赖锁文件（导出面声明依赖但不带锁）"},
-    {"pattern": ".bak", "reason": "备份文件（2026-10-29：原按名排除 `SKILL.md.bak`，该文件已随 OSS 清理删除 ⟹ 改为后缀规则，覆盖一切将来复生的 .bak）"},
-    {"pattern": ".pyc", "reason": "字节码"},
-    {"pattern": ".log", "reason": "运行日志：含本地路径与调试信息"},
-    {"pattern": ".sig", "reason": "签名文件（密钥面）"},
-    {"pattern": ".jsonl.seal", "reason": "封印旁挂文件（治理内部）"},
-    {"pattern": ".protected-edits.jsonl", "reason": "受保护编辑台账（治理内部）"},
-    {"pattern": ".finding-journal.jsonl", "reason": "finding 日志（治理内部）"}
+    {
+      "pattern": ".lock",
+      "reason": "依赖锁文件（导出面声明依赖但不带锁）"
+    },
+    {
+      "pattern": ".bak",
+      "reason": "备份文件（2026-10-29：原按名排除 `SKILL.md.bak`，该文件已随 OSS 清理删除 ⟹ 改为后缀规则，覆盖一切将来复生的 .bak）"
+    },
+    {
+      "pattern": ".pyc",
+      "reason": "字节码"
+    },
+    {
+      "pattern": ".log",
+      "reason": "运行日志：含本地路径与调试信息"
+    },
+    {
+      "pattern": ".sig",
+      "reason": "签名文件（密钥面）"
+    },
+    {
+      "pattern": ".jsonl.seal",
+      "reason": "封印旁挂文件（治理内部）"
+    },
+    {
+      "pattern": ".protected-edits.jsonl",
+      "reason": "受保护编辑台账（治理内部）"
+    },
+    {
+      "pattern": ".finding-journal.jsonl",
+      "reason": "finding 日志（治理内部）"
+    }
   ],
   "exclude_names": [
-    {"pattern": ".gatekeeper.state", "reason": "状态文件：含本地路径与未公开发现"},
-    {"pattern": ".gatekeeper.scopes.json", "reason": "作用域台账（内部路由信息）"},
-    {"pattern": "AGENTS.md", "reason": "gitnexus analyze 回写产物（已 ignore）"},
-    {"pattern": "CLAUDE.md", "reason": "gitnexus analyze 回写产物（已 ignore）"}
+    {
+      "pattern": ".gatekeeper.state",
+      "reason": "状态文件：含本地路径与未公开发现"
+    },
+    {
+      "pattern": ".gatekeeper.scopes.json",
+      "reason": "作用域台账（内部路由信息）"
+    },
+    {
+      "pattern": "AGENTS.md",
+      "reason": "gitnexus analyze 回写产物（已 ignore）"
+    },
+    {
+      "pattern": "CLAUDE.md",
+      "reason": "gitnexus analyze 回写产物（已 ignore）"
+    }
   ],
   "exclude_globs": [
-    {"pattern": "^\\.gatekeeper\\.state", "reason": "状态文件族（含域化副本与备份）"},
-    {"pattern": "^\\.gatekeeper\\.scopes\\.json$", "reason": "作用域台账"},
-    {"pattern": "^_state_.*\\.json$", "reason": "状态备份副本"},
-    {"pattern": "^moa-chain-.*\\.html$", "reason": "链尾人评页：含真实批次数据"},
-    {"pattern": "^moa-(6arm-rerun|after)\\.html$", "reason": "MoA 人评页（六臂重跑/前面对照）：含真实批次数据与 κ 记号，与 moa-chain-*.html 同族运行档案，不入公开包（v0.9.6.9 导出实测：未排除时 forbidden 命中 κ_tilt/κ_cap 拒发）"},
-    {"pattern": "(^|/)plan-backup/", "reason": "计划备份目录（references/docs 下同样排除）"},
-    {"pattern": "\\.seal$", "reason": "封印文件"},
-    {"pattern": "^scripts/(test_)?oss_scrub\\.py$", "reason": "导出自证工具：内含反查正则（含作者姓氏形态与预印本平台名），公开即等于泄露词表；仅私仓内部使用"},
-    {"pattern": "^scripts/gk_paper_review(_loader)?\\.py$", "reason": "论文评审插件：含合议准则/稿件路径与预印本指涉，属私仓工具，不进公开核心"},
-    {"pattern": "^scripts/test_gk_paper_review(_loader)?\\.py$", "reason": "同上（测试内含外部论文仓路径与稿件标识）"},
-    {"pattern": "^scripts/test_gk_paper_review_.*\\.py$", "reason": "paper-review 测试族（form / pdf_readability 等）：硬导入已被排除的 gk_paper_review.py ⟹ 公开包导入断裂；与 paper-review 同族，随私仓保留"},
-    {"pattern": "^scripts/(test_)?gk_paper_facts(_trim)?\\.py$", "reason": "论文框架事实清单（稿件章节/术语映射）：方法面指纹，G7b 裁剪后仅存私仓；公开包的 gk_doc_align 在缺该模块时显式 SKIP"},
-    {"pattern": "^references/opcap/", "reason": "OPCAP 语料（124 条第三方项目评审记录 + 7 位评委逐维评分）：**第三方数据面**，与已私仓的 review-projects.csv 同源。2026-12-26 导出面实测此前在公开包内 ⟹ 同一份第三方数据半开半闭，属实际泄漏面，随整族闭源"},
-    {"pattern": "^scripts/(test_)?gk_opcap_(corpus|axis)\\.py$", "reason": "OPCAP 语料/人轴工具：数据源已私仓，公开后只剩空壳且硬导入已排除的语料 ⟹ 随数据整族私仓"},
-    {"pattern": "^scripts/(test_)?gk_paper_board\\.py$", "reason": "科研风险对冲面板（bank+catalog → HTML 只读投影）：bank（投稿计划）已私仓，公开后是无法复算的空面板且硬导入已排除模块 ⟹ 整族私仓"},
-    {"pattern": "^references/paper-board\\.html$", "reason": "科研风险对冲面板的**生成物**（论文标题 / 在投会议 / 节点日期 / 审稿与 rebuttal 评分 / 对冲健康度）：数据源 bank 与生成器 gk_paper_board.py 均已私仓，面板是同一份投稿事实的只读投影 ⟹ 随整族排除（2026-12-29 导出面扫描实测漏网）"},
-    {"pattern": "^RELEASE-NOTES/RELEASE-NOTES-v0\\.12\\.0\\.md$", "reason": "私仓内部中间版本（v0.12.0 未对外发版、tag 未推公开仓）：说明含会议名单、投稿事实文件清单与审稿编号 ⟹ 不随公开包导出；其提交已并入 v1.0.0 说明（基线上溯 v0.11.1）"},
-    {"pattern": "^scripts/(test_)?gk_paper_neighbors\\.py$", "reason": "同赛道近邻集工具：「我的稿 vs 近邻论文」映射属投稿事实面，公开即勾连双盲"},
-    {"pattern": "^references/paper-neighbors/", "reason": "近邻集数据（逐会相邻论文清单）：与 paper-venues 同族双盲风险面"},
-    {"pattern": "^schema/gk-paper-neighbors-1\\.json$", "reason": "近邻集 schema：随数据面整族私仓（公开后无消费者）"},
-    {"pattern": "^references/research-dissemination\\.md$", "reason": "研究与传播机制正本（论文桥 / 票仓对冲 / 分发治理 / 近邻集 / OPCAP / 协议模型）：正文混入大量**投稿事实面**（会议候选与截止日、在审稿评审分与 rebuttal 结果、owner 选会裁定、目标研究室与机构风险记录）⟹ 公开即双盲外泄；入口脚本已整体私仓、公开包无法复算 ⟹ 整篇随私仓保留（2026-12-29 导出面扫描实测漏网）"},
-    {"pattern": "^references/paper-review-role-cards\\.json$", "reason": "paper-review 的 venue 画像卡（venue_scenario_profiles / 逐会角色卡）：逐会指涉与投稿准备事实面；paper-review 插件本体已私仓 ⟹ 随整族排除（2026-12-29 残留清理）"},
-    {"pattern": "^references/paper-styles/", "reason": "期刊写作风格档案（如 cybersecurity.json：venue/venue_label/已录用语料 DOI 与分位）：暴露目标期刊与投稿画像；消费方为私仓 paper-review / style 工具 ⟹ 整目录私仓（2026-12-29 残留清理）"},
-    {"pattern": "^scripts/(test_)?gk_paper_spec\\.py$", "reason": "会议档案加载器：与 paper-review 插件同族（引用 references/paper-venues/ 评审口径，该目录已排除），单独放行会留下评审口径与预印本指涉"},
-    {"pattern": "^scripts/(test_)?gk_paper_contrib\\.py$", "reason": "论文贡献面统计：顶层硬导入已排除的 gk_paper_review.py / gk_paper_spec.py ⟹ 公开包导入断裂（闭包臂实测）；与 paper-review 同族私仓工具"},
-    {"pattern": "^scripts/(test_)?gk_paper_transport_survey\\.py$", "reason": "评审「传输层」缺陷普查：复用 paper-review 判据（check_pdf_tags_file / check_pdf_mechanics_file）并含稿件语料口径 ⟹ 私仓保留"},
-    {"pattern": "^scripts/test_gk_paper_spec_.*\\.py$", "reason": "会议档案加载器测试族（atc/facts/hedge/paper_direction/portfolio_state/signals）：均为已排除 gk_paper_spec.py 的硬导入 ⟹ 公开包收集即崩；随私仓保留"},
-    {"pattern": "^scripts/test_gk_sdk_hedge_verbs\\.py$", "reason": "SDK hedge 动词测试：顶层 import gk_paper_spec（已排除）⟹ 公开包导入断裂；与 paper-review 同族随私仓保留"},
-    {"pattern": "^scripts/test_gk_doc_align\\.py$", "reason": "该测试直接断言 PAPER_FACTS 篇目键（未投会议名）⟹ 随包既泄露稿件篇目又因 gk_paper_facts 已排除而收集失败（2026-11-01 随包扫描发现）"},
-    {"pattern": "^references/agent-families/F-paper-review-.*\\.json$", "reason": "论文评审族模板：含会议准则与稿件落点，不进公开核心"},
-    {"pattern": "^references/predicate-applicability\\.md$", "reason": "未公开稿件的谓词适用性登记表：与 predicates.json 同族资产，公开即提前发表且可反查作者（双盲）"},
-    {"pattern": "^references/bashpy-ab-loop-safety-net\\.md$", "reason": "2026-11-02 撤出发布面（**私仓保留，待改造**）：文中的 A/B 双循环是基于早期 standard/standing 的实例化，standing 已压到 4 站、standard 段职责已重定义 ⟹ 现行口径不再成立；改造完成前不进发布包，避免对外承诺过期机制"},
-    {"pattern": "^references/predicates\\.json$", "reason": "论文复现谓词矩阵：含稿件侧复现包路径，属未公开稿件资产"},
-    {"pattern": "^scripts/(test_)?gk_(phase_probe|phase_formats|phase_sensitivity|phase_confound_sim|crossfull_two_phase)\\.py$", "reason": "相位探针/格式/论文仿真/混杂模拟：臂设计与稿件实验面（探针设计与臂形态即方法面）；统计核心 `gk_phase_stats.py` 已公开（2026-11-03 拆分）。`crossfull_two_phase` 是两阶段 crossfull 运行器，本批不改其发布面"},
-    {"pattern": "^scripts/(test_)?gk_pc_sim\\.py$", "reason": "审稿组定向模拟：论文实验件；通用 `gk_model_probe.py` 与其测试已公开（2026-11-03 拆分）"},
-    {"pattern": "^references/ecc-finding-[^/]+\\.md$", "reason": "内部 ECC 审计记录：引用了未公开稿件的 .tex 段落与稿件独创术语，公开即等于泄露方法面"},
-    {"pattern": "^scripts/gk_stride_reprobe\\.py$", "reason": "模型相位重探脚本：含真实臂设计/runner（实验面）；通用 gk_model_probe 与统计核心 gk_phase_stats 已公开"},
-    {"pattern": "^scripts/test_gk_stride_reprobe\\.py$", "reason": "被测件 `gk_stride_reprobe.py` 含臂设计、继续闭源；测试随之退出公开面"},
-    {"pattern": "^scripts/test_(gk_main_repo_guard_scope|gk_xenv_form_residual)\\.py$", "reason": "两者 `_cli_const()` 断言 `MAIN_REPO_WSL/WIN` 为**非空字面量**，而主仓自 ca10113c 起改为**运行时解析**（CLI 头部常量为空串）⟹ 收集期 AssertionError（2026-10-31 公开快照实测 2 errors）；须先改测试走 `gk_main_repo.resolve()` 单源才可回公开面，本批不夹带测试语义改动（登记跟进修）"},
-    {"pattern": "^scripts/summarize_w2a_web_runs\\.py$", "reason": "W2A 实验轮次汇总脚本：属论文实验面（轮次/批号口径），非公开核心"},
-    {"pattern": "^references/ecc-audit-[0-9]{8}\\.md$", "reason": "早期审计报告（逐日快照，含内部证据/路径/失败基线）：属运行档案，不随公开包发布"},
-    {"pattern": "^references/security-measures\\.md$", "reason": "内部安全记录（owner 2026-11-02：不随开源发布，仅私仓留存）"},
-    {"pattern": "^references/flywheel-implementation-plan\\.md$", "reason": "飞轮实施计划（1665 行内部设计源头，含 87 处硬编码行号与未落地的对比表）：owner 2026-10-30 裁定「flywheel 不放出去、也不压缩」⟹ 不进公开核心包，仅私仓留存（`docs/` 侧引用不受影响）"},
-    {"pattern": "^references/game-path-audit\\.md$", "reason": "2026-11-05 退役（owner 裁定）：6 条攻击路径的早期推演，门禁面已由 R 序列/hook/node-guard/audit --red/self-check 覆盖，路径编号与现行实现对不上 ⟹ **私仓留存、不进公开包**（避免对外承诺过期机制）"},
-    {"pattern": "^references/(bashpy-problem-taxonomy|e1e4-evaluator-matrix|ecc-analysis-findings|ecc-impact-2026-08-13-key-question|ecc-impact-20260826-plugin-dual-loop|ecc-impact-flywheel|ecc-impact-v7|stage-[0-9][^/]*)\\.md$", "reason": "公开面压缩到 20 份以内（owner 2026-10-30）：stage 指南合并为 `stages.md`；bashpy 分类学、E1-E4 规格、ECC 分析/impact 记录（含 flywheel 影响）转入私仓，避免导出面过大与历史行号漂移。2026-11-05 追加 `ecc-impact-v7.md`：飞轮 v7 的内部裁定（7D 评分 + P0 排序），属私仓决策档案，owner 裁定不对外"},
-    {"pattern": "^references/ecc-impact-20260609-gitnexus\\.md$", "reason": "ECC 冲击记录（gitnexus v1.6.7 升级决策 + 本机安装路径 %APPDATA% 与内部裁决）：与 `ecc-impact-*` 同族内部决策档案，2026-11-08 发现是漏网（同族其它 4 份早已排除）⟹ 补排除，仅私仓留存"},
-    {"pattern": "^references/trae-cross-user-leakage-report\\.md$", "reason": "Trae IDE 跨用户上下文注入漏洞报告：含**第三方用户**的项目名与桌面路径、以及未修复漏洞的可复现细节 ⟹ 公开即二次泄露第三方数据并等于披露未修复缺陷；2026-11-08 owner 裁定撤出公开面，仅私仓留存"},
-    {"pattern": "^references/prm-monitor-methodology\\.md$", "reason": "PRM 方法论与实现严重脱节（2026-11-08 owner 裁定）：旧文把已 sunset 的 v4-flash 评分写成主线；重写版《现行机制》仅私仓保留，公开面不再提供该文档，避免对外承诺过期机制"},
-    {"pattern": "^opcap-case-[^/]+\\.(md|json)$", "reason": "OPCAP 人轴 case 研究（ZTHL Aegis 评审事件）：含操作者行为面与内部评分，属私仓评审资产"},
-    {"pattern": "^project-review-calibration\\.(md|json)$", "reason": "静态评审插件校准报告（正负样本分数带）：含第三方项目评分与内部权重，不入公开包"},
-    {"pattern": "^zthl-aegis-v[0-9][^/]*-score\\.(md|json)$", "reason": "ZTHL Aegis 静态评审评分报告：含第三方项目对标与分数，属私仓评审资产"},
-    {"pattern": "^review-projects\\.(html|csv)$", "reason": "外部项目评审明细（含第三方项目名/分数/入选状态）：第三方数据，不入公开包"},
-    {"pattern": "^第二批评审结果_[^/]*\\.xlsx$", "reason": "第二批评审结果汇总表（含第三方项目全量评分）：第三方数据，不入公开包"},
-    {"pattern": "^reference-transplant-checklist\\.md$", "reason": "外部参考移植分析：含第三方项目对标与内部移植决策，属私仓决策档案"},
-    {"pattern": "^v[0-9]+-claim-practice-falsification\\.md$", "reason": "未公开稿件的 claim × 实践证伪表：含稿件结论/评审口径，公开即泄露双盲内容"},
-    {"pattern": "^review-manifests/", "reason": "评审 manifest 目录（ZTHL Aegis 评分输入）：含内部评分口径，不入公开包"},
-    {"pattern": "^scripts/_accept_baseline\\.win\\.txt$", "reason": "Windows 本机验收基线：含本机解释器环境名与路径（2026-12-04 由 fix(accept) 引入时漏排除），公开面只用通用基线 `_accept_baseline.txt`"},
-    {"pattern": "^references/paper-bridge\\.md$", "reason": "论文事实发布桥正本：含论文仓路径与在投 venue 标识，属私仓工具，不进公开核心"},
-    {"pattern": "^scripts/(test_)?gk_paper_bridge\\.py$", "reason": "论文事实发布桥与测试：含论文仓路径/venue 默认值与发布账本格式，与 paper-review 同族私仓工具"},
-    {"pattern": "^references/paper-writing-reference\\.md$", "reason": "论文写作参考模板（自动生成）：含写作插槽 / paper-review 联动与事实包字段，属私仓工具"},
-    {"pattern": "^references/kappa-reference/", "reason": "论文 κ 冻结夹具：parity 测试输入端，含稿件数字切片，不进公开核心"},
-    {"pattern": "^references/paper-lottery\\.md$", "reason": "投稿票仓正本：含在投论文与目标会议清单（双盲禁泄漏投稿事实），私仓工具"},
-    {"pattern": "^references/paper-lottery/", "reason": "票仓数据 bank.json：含论文目录路径/在投状态/备选会议，私仓策略资产"},
-    {"pattern": "^scripts/(test_)?gk_paper_lottery\\.py$", "reason": "投稿票仓脚本与测试：含私仓票仓 schema 与路径约定，与 paper-review 同族私仓工具"}
+    {
+      "pattern": "^\\.gatekeeper\\.state",
+      "reason": "状态文件族（含域化副本与备份）"
+    },
+    {
+      "pattern": "^\\.gatekeeper\\.scopes\\.json$",
+      "reason": "作用域台账"
+    },
+    {
+      "pattern": "^_state_.*\\.json$",
+      "reason": "状态备份副本"
+    },
+    {
+      "pattern": "^moa-chain-.*\\.html$",
+      "reason": "链尾人评页：含真实批次数据"
+    },
+    {
+      "pattern": "^moa-(6arm-rerun|after)\\.html$",
+      "reason": "MoA 人评页（六臂重跑/前面对照）：含真实批次数据与 κ 记号，与 moa-chain-*.html 同族运行档案，不入公开包（v0.9.6.9 导出实测：未排除时 forbidden 命中 κ_tilt/κ_cap 拒发）"
+    },
+    {
+      "pattern": "(^|/)plan-backup/",
+      "reason": "计划备份目录（references/docs 下同样排除）"
+    },
+    {
+      "pattern": "\\.seal$",
+      "reason": "封印文件"
+    },
+    {
+      "pattern": "^scripts/(test_)?oss_scrub\\.py$",
+      "reason": "导出自证工具：内含反查正则（含作者姓氏形态与预印本平台名），公开即等于泄露词表；仅私仓内部使用"
+    },
+    {
+      "pattern": "^scripts/gk_paper_review(_loader)?\\.py$",
+      "reason": "论文评审插件：含合议准则/稿件路径与预印本指涉，属私仓工具，不进公开核心"
+    },
+    {
+      "pattern": "^scripts/test_gk_paper_review(_loader)?\\.py$",
+      "reason": "同上（测试内含外部论文仓路径与稿件标识）"
+    },
+    {
+      "pattern": "^scripts/test_gk_paper_review_.*\\.py$",
+      "reason": "paper-review 测试族（form / pdf_readability 等）：硬导入已被排除的 gk_paper_review.py ⟹ 公开包导入断裂；与 paper-review 同族，随私仓保留"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_facts(_trim)?\\.py$",
+      "reason": "论文框架事实清单（稿件章节/术语映射）：方法面指纹，G7b 裁剪后仅存私仓；公开包的 gk_doc_align 在缺该模块时显式 SKIP"
+    },
+    {
+      "pattern": "^references/opcap/",
+      "reason": "OPCAP 语料（124 条第三方项目评审记录 + 7 位评委逐维评分）：**第三方数据面**，与已私仓的 review-projects.csv 同源。2026-12-26 导出面实测此前在公开包内 ⟹ 同一份第三方数据半开半闭，属实际泄漏面，随整族闭源"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_opcap_(corpus|axis)\\.py$",
+      "reason": "OPCAP 语料/人轴工具：数据源已私仓，公开后只剩空壳且硬导入已排除的语料 ⟹ 随数据整族私仓"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_board\\.py$",
+      "reason": "科研风险对冲面板（bank+catalog → HTML 只读投影）：bank（投稿计划）已私仓，公开后是无法复算的空面板且硬导入已排除模块 ⟹ 整族私仓"
+    },
+    {
+      "pattern": "^references/paper-board\\.html$",
+      "reason": "科研风险对冲面板的**生成物**（论文标题 / 在投会议 / 节点日期 / 审稿与 rebuttal 评分 / 对冲健康度）：数据源 bank 与生成器 gk_paper_board.py 均已私仓，面板是同一份投稿事实的只读投影 ⟹ 随整族排除（2026-12-29 导出面扫描实测漏网）"
+    },
+    {
+      "pattern": "^RELEASE-NOTES/RELEASE-NOTES-v0\\.12\\.0\\.md$",
+      "reason": "私仓内部中间版本（v0.12.0 未对外发版、tag 未推公开仓）：说明含会议名单、投稿事实文件清单与审稿编号 ⟹ 不随公开包导出；其提交已并入 v1.0.0 说明（基线上溯 v0.11.1）"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_neighbors\\.py$",
+      "reason": "同赛道近邻集工具：「我的稿 vs 近邻论文」映射属投稿事实面，公开即勾连双盲"
+    },
+    {
+      "pattern": "^references/paper-neighbors/",
+      "reason": "近邻集数据（逐会相邻论文清单）：与 paper-venues 同族双盲风险面"
+    },
+    {
+      "pattern": "^schema/gk-paper-neighbors-1\\.json$",
+      "reason": "近邻集 schema：随数据面整族私仓（公开后无消费者）"
+    },
+    {
+      "pattern": "^references/research-dissemination\\.md$",
+      "reason": "研究与传播机制正本（论文桥 / 票仓对冲 / 分发治理 / 近邻集 / OPCAP / 协议模型）：正文混入大量**投稿事实面**（会议候选与截止日、在审稿评审分与 rebuttal 结果、owner 选会裁定、目标研究室与机构风险记录）⟹ 公开即双盲外泄；入口脚本已整体私仓、公开包无法复算 ⟹ 整篇随私仓保留（2026-12-29 导出面扫描实测漏网）"
+    },
+    {
+      "pattern": "^references/paper-review-role-cards\\.json$",
+      "reason": "paper-review 的 venue 画像卡（venue_scenario_profiles / 逐会角色卡）：逐会指涉与投稿准备事实面；paper-review 插件本体已私仓 ⟹ 随整族排除（2026-12-29 残留清理）"
+    },
+    {
+      "pattern": "^references/paper-styles/",
+      "reason": "期刊写作风格档案（如 cybersecurity.json：venue/venue_label/已录用语料 DOI 与分位）：暴露目标期刊与投稿画像；消费方为私仓 paper-review / style 工具 ⟹ 整目录私仓（2026-12-29 残留清理）"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_spec\\.py$",
+      "reason": "会议档案加载器：与 paper-review 插件同族（引用 references/paper-venues/ 评审口径，该目录已排除），单独放行会留下评审口径与预印本指涉"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_contrib\\.py$",
+      "reason": "论文贡献面统计：顶层硬导入已排除的 gk_paper_review.py / gk_paper_spec.py ⟹ 公开包导入断裂（闭包臂实测）；与 paper-review 同族私仓工具"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_transport_survey\\.py$",
+      "reason": "评审「传输层」缺陷普查：复用 paper-review 判据（check_pdf_tags_file / check_pdf_mechanics_file）并含稿件语料口径 ⟹ 私仓保留"
+    },
+    {
+      "pattern": "^scripts/test_gk_paper_spec_.*\\.py$",
+      "reason": "会议档案加载器测试族（atc/facts/hedge/paper_direction/portfolio_state/signals）：均为已排除 gk_paper_spec.py 的硬导入 ⟹ 公开包收集即崩；随私仓保留"
+    },
+    {
+      "pattern": "^scripts/test_gk_sdk_hedge_verbs\\.py$",
+      "reason": "SDK hedge 动词测试：顶层 import gk_paper_spec（已排除）⟹ 公开包导入断裂；与 paper-review 同族随私仓保留"
+    },
+    {
+      "pattern": "^scripts/test_gk_doc_align\\.py$",
+      "reason": "该测试直接断言 PAPER_FACTS 篇目键（未投会议名）⟹ 随包既泄露稿件篇目又因 gk_paper_facts 已排除而收集失败（2026-11-01 随包扫描发现）"
+    },
+    {
+      "pattern": "^references/agent-families/F-paper-review-.*\\.json$",
+      "reason": "论文评审族模板：含会议准则与稿件落点，不进公开核心"
+    },
+    {
+      "pattern": "^references/predicate-applicability\\.md$",
+      "reason": "未公开稿件的谓词适用性登记表：与 predicates.json 同族资产，公开即提前发表且可反查作者（双盲）"
+    },
+    {
+      "pattern": "^references/bashpy-ab-loop-safety-net\\.md$",
+      "reason": "2026-11-02 撤出发布面（**私仓保留，待改造**）：文中的 A/B 双循环是基于早期 standard/standing 的实例化，standing 已压到 4 站、standard 段职责已重定义 ⟹ 现行口径不再成立；改造完成前不进发布包，避免对外承诺过期机制"
+    },
+    {
+      "pattern": "^references/predicates\\.json$",
+      "reason": "论文复现谓词矩阵：含稿件侧复现包路径，属未公开稿件资产"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_(phase_probe|phase_formats|phase_sensitivity|phase_confound_sim|crossfull_two_phase)\\.py$",
+      "reason": "相位探针/格式/论文仿真/混杂模拟：臂设计与稿件实验面（探针设计与臂形态即方法面）；统计核心 `gk_phase_stats.py` 已公开（2026-11-03 拆分）。`crossfull_two_phase` 是两阶段 crossfull 运行器，本批不改其发布面"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_pc_sim\\.py$",
+      "reason": "审稿组定向模拟：论文实验件；通用 `gk_model_probe.py` 与其测试已公开（2026-11-03 拆分）"
+    },
+    {
+      "pattern": "^references/ecc-finding-[^/]+\\.md$",
+      "reason": "内部 ECC 审计记录：引用了未公开稿件的 .tex 段落与稿件独创术语，公开即等于泄露方法面"
+    },
+    {
+      "pattern": "^scripts/gk_stride_reprobe\\.py$",
+      "reason": "模型相位重探脚本：含真实臂设计/runner（实验面）；通用 gk_model_probe 与统计核心 gk_phase_stats 已公开"
+    },
+    {
+      "pattern": "^scripts/test_gk_stride_reprobe\\.py$",
+      "reason": "被测件 `gk_stride_reprobe.py` 含臂设计、继续闭源；测试随之退出公开面"
+    },
+    {
+      "pattern": "^scripts/test_(gk_main_repo_guard_scope|gk_xenv_form_residual)\\.py$",
+      "reason": "两者 `_cli_const()` 断言 `MAIN_REPO_WSL/WIN` 为**非空字面量**，而主仓自 ca10113c 起改为**运行时解析**（CLI 头部常量为空串）⟹ 收集期 AssertionError（2026-10-31 公开快照实测 2 errors）；须先改测试走 `gk_main_repo.resolve()` 单源才可回公开面，本批不夹带测试语义改动（登记跟进修）"
+    },
+    {
+      "pattern": "^scripts/summarize_w2a_web_runs\\.py$",
+      "reason": "W2A 实验轮次汇总脚本：属论文实验面（轮次/批号口径），非公开核心"
+    },
+    {
+      "pattern": "^references/ecc-audit-[0-9]{8}\\.md$",
+      "reason": "早期审计报告（逐日快照，含内部证据/路径/失败基线）：属运行档案，不随公开包发布"
+    },
+    {
+      "pattern": "^references/security-measures\\.md$",
+      "reason": "内部安全记录（owner 2026-11-02：不随开源发布，仅私仓留存）"
+    },
+    {
+      "pattern": "^references/flywheel-implementation-plan\\.md$",
+      "reason": "飞轮实施计划（1665 行内部设计源头，含 87 处硬编码行号与未落地的对比表）：owner 2026-10-30 裁定「flywheel 不放出去、也不压缩」⟹ 不进公开核心包，仅私仓留存（`docs/` 侧引用不受影响）"
+    },
+    {
+      "pattern": "^references/game-path-audit\\.md$",
+      "reason": "2026-11-05 退役（owner 裁定）：6 条攻击路径的早期推演，门禁面已由 R 序列/hook/node-guard/audit --red/self-check 覆盖，路径编号与现行实现对不上 ⟹ **私仓留存、不进公开包**（避免对外承诺过期机制）"
+    },
+    {
+      "pattern": "^references/(bashpy-problem-taxonomy|e1e4-evaluator-matrix|ecc-analysis-findings|ecc-impact-2026-08-13-key-question|ecc-impact-20260826-plugin-dual-loop|ecc-impact-flywheel|ecc-impact-v7|stage-[0-9][^/]*)\\.md$",
+      "reason": "公开面压缩到 20 份以内（owner 2026-10-30）：stage 指南合并为 `stages.md`；bashpy 分类学、E1-E4 规格、ECC 分析/impact 记录（含 flywheel 影响）转入私仓，避免导出面过大与历史行号漂移。2026-11-05 追加 `ecc-impact-v7.md`：飞轮 v7 的内部裁定（7D 评分 + P0 排序），属私仓决策档案，owner 裁定不对外"
+    },
+    {
+      "pattern": "^references/ecc-impact-20260609-gitnexus\\.md$",
+      "reason": "ECC 冲击记录（gitnexus v1.6.7 升级决策 + 本机安装路径 %APPDATA% 与内部裁决）：与 `ecc-impact-*` 同族内部决策档案，2026-11-08 发现是漏网（同族其它 4 份早已排除）⟹ 补排除，仅私仓留存"
+    },
+    {
+      "pattern": "^references/trae-cross-user-leakage-report\\.md$",
+      "reason": "Trae IDE 跨用户上下文注入漏洞报告：含**第三方用户**的项目名与桌面路径、以及未修复漏洞的可复现细节 ⟹ 公开即二次泄露第三方数据并等于披露未修复缺陷；2026-11-08 owner 裁定撤出公开面，仅私仓留存"
+    },
+    {
+      "pattern": "^references/prm-monitor-methodology\\.md$",
+      "reason": "PRM 方法论与实现严重脱节（2026-11-08 owner 裁定）：旧文把已 sunset 的 v4-flash 评分写成主线；重写版《现行机制》仅私仓保留，公开面不再提供该文档，避免对外承诺过期机制"
+    },
+    {
+      "pattern": "^opcap-case-[^/]+\\.(md|json)$",
+      "reason": "OPCAP 人轴 case 研究（ZTHL Aegis 评审事件）：含操作者行为面与内部评分，属私仓评审资产"
+    },
+    {
+      "pattern": "^project-review-calibration\\.(md|json)$",
+      "reason": "静态评审插件校准报告（正负样本分数带）：含第三方项目评分与内部权重，不入公开包"
+    },
+    {
+      "pattern": "^zthl-aegis-v[0-9][^/]*-score\\.(md|json)$",
+      "reason": "ZTHL Aegis 静态评审评分报告：含第三方项目对标与分数，属私仓评审资产"
+    },
+    {
+      "pattern": "^review-projects\\.(html|csv)$",
+      "reason": "外部项目评审明细（含第三方项目名/分数/入选状态）：第三方数据，不入公开包"
+    },
+    {
+      "pattern": "^第二批评审结果_[^/]*\\.xlsx$",
+      "reason": "第二批评审结果汇总表（含第三方项目全量评分）：第三方数据，不入公开包"
+    },
+    {
+      "pattern": "^reference-transplant-checklist\\.md$",
+      "reason": "外部参考移植分析：含第三方项目对标与内部移植决策，属私仓决策档案"
+    },
+    {
+      "pattern": "^v[0-9]+-claim-practice-falsification\\.md$",
+      "reason": "未公开稿件的 claim × 实践证伪表：含稿件结论/评审口径，公开即泄露双盲内容"
+    },
+    {
+      "pattern": "^review-manifests/",
+      "reason": "评审 manifest 目录（ZTHL Aegis 评分输入）：含内部评分口径，不入公开包"
+    },
+    {
+      "pattern": "^scripts/_accept_baseline\\.win\\.txt$",
+      "reason": "Windows 本机验收基线：含本机解释器环境名与路径（2026-12-04 由 fix(accept) 引入时漏排除），公开面只用通用基线 `_accept_baseline.txt`"
+    },
+    {
+      "pattern": "^references/paper-bridge\\.md$",
+      "reason": "论文事实发布桥正本：含论文仓路径与在投 venue 标识，属私仓工具，不进公开核心"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_bridge\\.py$",
+      "reason": "论文事实发布桥与测试：含论文仓路径/venue 默认值与发布账本格式，与 paper-review 同族私仓工具"
+    },
+    {
+      "pattern": "^references/paper-writing-reference\\.md$",
+      "reason": "论文写作参考模板（自动生成）：含写作插槽 / paper-review 联动与事实包字段，属私仓工具"
+    },
+    {
+      "pattern": "^references/kappa-reference/",
+      "reason": "论文 κ 冻结夹具：parity 测试输入端，含稿件数字切片，不进公开核心"
+    },
+    {
+      "pattern": "^references/paper-lottery\\.md$",
+      "reason": "投稿票仓正本：含在投论文与目标会议清单（双盲禁泄漏投稿事实），私仓工具"
+    },
+    {
+      "pattern": "^references/paper-lottery/",
+      "reason": "票仓数据 bank.json：含论文目录路径/在投状态/备选会议，私仓策略资产"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_paper_lottery\\.py$",
+      "reason": "投稿票仓脚本与测试：含私仓票仓 schema 与路径约定，与 paper-review 同族私仓工具"
+    }
   ],
   "forbidden_exemptions": [
-    {"pattern": "^references/(convergence-evaluator\\.md|moa-kappa-ledger\\.json|red-arm-templates\\.json|sequence-node-safety-net-template\\.md|xspi-defense\\.md|review-defense\\.md)$", "terms": ["κ_tilt", "κ_cap", "tilt_total", "φ(κ"], "reason": "MoA 机制文档（owner 2026-11-01 裁定转公开，v0.9.4 已随包发布）：κ 记号在这几份文档里是机制正身，不是稿件指纹；只豁免这 4 个记号，其余反查词（稿件术语/预印本/路径）照常拦截。2026-12-29：convergence-evaluator.md / xspi-defense.md 已并入 review-defense.md，豁免随正本迁移（同一裁定）"},
-    {"pattern": "^scripts/(test_)?gk_moa_[a-z0-9_]+\\.py$", "terms": ["κ_tilt", "κ_cap", "tilt_total", "φ(κ"], "reason": "MoA 生产件与测试（owner 2026-11-01 裁定转公开）：κ_cap / κ_tilt / tilt_total / φ(κ 是代码标识符与断言字面量；同文件内其它反查词仍拦截"},
-    {"pattern": "^references/oss-moa-phase-provenance\\.md$", "terms": ["κ_tilt", "κ_cap", "tilt_total", "φ(κ"], "reason": "公开面 MoA provenance 正本（2026-11-04 由公开仓回灌私仓以统一 references 计数）：κ 记号是机制正身，且该文件已随公开包发布"},
-    {"pattern": "^scripts/test_gk_finding_compound\\.py$", "terms": ["φ(κ"], "reason": "finding 复合去重测试里的 φ(κ 断言字面量（与 MoA 记号同形）；只豁免该词"},
-    {"pattern": "^references/oss-export-whitelist\\.json$", "terms": ["κ_tilt", "κ_cap", "tilt_total", "φ(κ"], "reason": "本文件是豁免配置正本，必须写出被豁免的词面（条目与 reason 都会出现）；对自身豁免这 4 个记号以避免配置自锁"}
+    {
+      "pattern": "^references/(convergence-evaluator\\.md|moa-kappa-ledger\\.json|red-arm-templates\\.json|sequence-node-safety-net-template\\.md|xspi-defense\\.md|review-defense\\.md)$",
+      "terms": [
+        "κ_tilt",
+        "κ_cap",
+        "tilt_total",
+        "φ(κ"
+      ],
+      "reason": "MoA 机制文档（owner 2026-11-01 裁定转公开，v0.9.4 已随包发布）：κ 记号在这几份文档里是机制正身，不是稿件指纹；只豁免这 4 个记号，其余反查词（稿件术语/预印本/路径）照常拦截。2026-12-29：convergence-evaluator.md / xspi-defense.md 已并入 review-defense.md，豁免随正本迁移（同一裁定）"
+    },
+    {
+      "pattern": "^scripts/(test_)?gk_moa_[a-z0-9_]+\\.py$",
+      "terms": [
+        "κ_tilt",
+        "κ_cap",
+        "tilt_total",
+        "φ(κ"
+      ],
+      "reason": "MoA 生产件与测试（owner 2026-11-01 裁定转公开）：κ_cap / κ_tilt / tilt_total / φ(κ 是代码标识符与断言字面量；同文件内其它反查词仍拦截"
+    },
+    {
+      "pattern": "^references/oss-moa-phase-provenance\\.md$",
+      "terms": [
+        "κ_tilt",
+        "κ_cap",
+        "tilt_total",
+        "φ(κ"
+      ],
+      "reason": "公开面 MoA provenance 正本（2026-11-04 由公开仓回灌私仓以统一 references 计数）：κ 记号是机制正身，且该文件已随公开包发布"
+    },
+    {
+      "pattern": "^scripts/test_gk_finding_compound\\.py$",
+      "terms": [
+        "φ(κ"
+      ],
+      "reason": "finding 复合去重测试里的 φ(κ 断言字面量（与 MoA 记号同形）；只豁免该词"
+    },
+    {
+      "pattern": "^references/oss-export-whitelist\\.json$",
+      "terms": [
+        "κ_tilt",
+        "κ_cap",
+        "tilt_total",
+        "φ(κ"
+      ],
+      "reason": "本文件是豁免配置正本，必须写出被豁免的词面（条目与 reason 都会出现）；对自身豁免这 4 个记号以避免配置自锁"
+    }
+  ],
+  "install_exclude": [
+    {
+      "pattern": "^\\.github/",
+      "reason": "CI/工作流：开发者面，不进安装面"
+    },
+    {
+      "pattern": "^\\.(gitattributes|gitignore)$",
+      "reason": "git 元数据"
+    },
+    {
+      "pattern": "^examples/",
+      "reason": "示例文档（阅读用，不进安装面）"
+    },
+    {
+      "pattern": "^RELEASE-NOTES/",
+      "reason": "发布说明文档"
+    },
+    {
+      "pattern": "^README(\\.en)?\\.md$",
+      "reason": "说明文档"
+    },
+    {
+      "pattern": "^(CODE_OF_CONDUCT|CONTRIBUTING|CONVENTIONS|MAINTENANCE|PROVENANCE|SECURITY)\\.md$",
+      "reason": "文档"
+    },
+    {
+      "pattern": "^THIRD_PARTY_(LICENSES/|NOTICES\\.md$)",
+      "reason": "第三方法律文档（不随安装面复制）"
+    },
+    {
+      "pattern": "^(FILES\\.md|llms\\.txt)$",
+      "reason": "生成索引文档"
+    },
+    {
+      "pattern": "^requirements-ci\\.txt$",
+      "reason": "CI 依赖清单（非运行时）"
+    }
   ]
 }

@@ -7,6 +7,7 @@ audit-sign / sign-raw / verify-raw / verify-resolution / set-resolution-sig。
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -244,3 +245,62 @@ class TestDispatch:
         """拒绝「模块名+函数名」泛化派发（同 B6 纪律）。"""
         p = _run("verify_raw")
         assert p.returncode == 2, p
+
+
+class TestAlgAgility:
+    """CA2（2026-12-31，锚 ECC-8149BF3E44FE）：--alg / GK_CRYPTO_ALG / fail-loud / sig_alg。"""
+
+    def test_explicit_alg_ed25519_roundtrip(self, keypair, tmp_path):
+        _, priv_f, pub_f = keypair
+        data = tmp_path / "payload.bin"
+        data.write_bytes(b"abc")
+        s = _run("sign-raw", str(priv_f), str(data), "--alg", "ed25519")
+        assert s.returncode == 0, s
+        out = json.loads(s.stdout)
+        assert out["alg"] == "ed25519", out
+        v = _run("verify-raw", str(data), out["sig"], out["hash"], str(pub_f), "--alg", "ed25519")
+        assert v.returncode == 0 and json.loads(v.stdout) == {"ok": True}, v
+
+    def test_unknown_alg_fails_loud(self, keypair, tmp_path):
+        _, priv_f, _ = keypair
+        data = tmp_path / "payload.bin"
+        data.write_bytes(b"abc")
+        s = _run("sign-raw", str(priv_f), str(data), "--alg", "nope")
+        assert s.returncode != 0, s
+        out = json.loads(s.stdout)
+        assert out.get("ok") is False and "unknown algorithm" in out.get("error", ""), out
+
+    def test_env_alg_ed25519_roundtrip(self, keypair, tmp_path):
+        _, priv_f, pub_f = keypair
+        data = tmp_path / "payload.bin"
+        data.write_bytes(b"abc")
+        env = dict(os.environ, GK_CRYPTO_ALG="ed25519")
+        s = subprocess.run([sys.executable, str(CLI), "sign-raw", str(priv_f), str(data)],
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        assert s.returncode == 0, s
+        out = json.loads(s.stdout)
+        assert out["alg"] == "ed25519", out
+        v = subprocess.run([sys.executable, str(CLI), "verify-raw", str(data), out["sig"],
+                            out["hash"], str(pub_f)],
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        assert v.returncode == 0 and json.loads(v.stdout) == {"ok": True}, v
+
+    def test_env_alg_unknown_fails_loud(self, keypair, tmp_path):
+        _, priv_f, _ = keypair
+        data = tmp_path / "payload.bin"
+        data.write_bytes(b"abc")
+        env = dict(os.environ, GK_CRYPTO_ALG="nope")
+        s = subprocess.run([sys.executable, str(CLI), "sign-raw", str(priv_f), str(data)],
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        assert s.returncode != 0, s
+
+    def test_set_resolution_sig_sig_alg_only_when_non_default(self, tmp_path):
+        st = _state_with_resolution(tmp_path, {"gate": "G1", "resolution": "approve"})
+        p = _run("set-resolution-sig", str(st), "G1", "SIGB64", "HASHHEX")
+        assert p.returncode == 0, p
+        rec = json.loads(st.read_text(encoding="utf-8"))["human_resolutions"]["G1"]
+        assert "sig_alg" not in rec, rec
+        p = _run("set-resolution-sig", str(st), "G1", "SIGB64", "HASHHEX", "--alg", "ed448")
+        assert p.returncode == 0, p
+        rec = json.loads(st.read_text(encoding="utf-8"))["human_resolutions"]["G1"]
+        assert rec.get("sig_alg") == "ed448", rec

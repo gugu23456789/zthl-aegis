@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1073 个文件。**
+**共 1075 个文件。**
 
 ## 索引生成物
 
@@ -191,6 +191,7 @@
 - [references/frontier-risk-framework.md](references/frontier-risk-framework.md) — 前沿风险评测框架（Frontier Risk Evaluation Framework）
 - [references/gk-sdk-usage.md](references/gk-sdk-usage.md) — gk-sdk/1 使用说明（契约 · 调用 · 审计 · MCP · 宿主接入）
 - [references/governance-contract.json](references/governance-contract.json) — JSON 数据
+- [references/install-surface.json](references/install-surface.json) — JSON 数据
 - [references/list-registry.json](references/list-registry.json) — JSON 数据
 - [references/maintenance-selfcheck.md](references/maintenance-selfcheck.md) — 维护与自检（自检 · 文档一致性 · 视图 · 基准）
 - [references/measure.md](references/measure.md) — 实测事实聚合器（2026-12-24，证据轴素材链）。
@@ -404,6 +405,7 @@
 - [scripts/gk_hook_manage.py](scripts/gk_hook_manage.py) — Python 模块
 - [scripts/gk_host_paths.py](scripts/gk_host_paths.py) — 跨宿主路径形态归一 —— **唯一归一入口**（禁各处再写第二份判断）。
 - [scripts/gk_hub_scheduler.py](scripts/gk_hub_scheduler.py) — Python 模块
+- [scripts/gk_install_surface.py](scripts/gk_install_surface.py) — Python 模块
 - [scripts/gk_io.py](scripts/gk_io.py) — Python 模块
 - [scripts/gk_json.py](scripts/gk_json.py) — Python 模块
 - [scripts/gk_json_pick.py](scripts/gk_json_pick.py) — 从 stdin 读 JSON，取指定 key 的紧凑 JSON 输出。

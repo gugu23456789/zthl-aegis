@@ -81,10 +81,10 @@
         "scope": "comments-only"
       },
       "release-pipeline": {
-        "head": "469ef64aac7e8003e7198de6982df4554bbd5e76",
+        "head": "ca485d386dbc0f28b34a3c50fa379a825f147282",
         "at": "2026-12-30",
-        "reason": "入口有真实逻辑改动（新增 bench_workflow_artifacts 预检项：workflow 产物名一致性），基线场景集合与 bench.map 未变（机器可验）",
-        "prev": "56081d7bc8b35c4040c0ec35435708b821d5b6fb",
+        "reason": "入口改动：新增 install_surface 回环核对 + 安装面清单链；基线场景集合与 bench.map 未变（机器可验）",
+        "prev": "469ef64aac7e8003e7198de6982df4554bbd5e76",
         "scope": "scenarios-unchanged"
       },
       "state-write-path": {
@@ -95,11 +95,11 @@
         "scope": "comments-only"
       },
       "state-storage": {
-        "head": "2c0626b5ae9f85f6e968734df319024a06199a69",
+        "head": "1e1ce22bf9cbec558917ed887d282c524d0a025a",
         "at": "2026-12-30",
-        "reason": "新增 scripts/gk_json_pick.py 属无状态纯变换（stdin JSON → 取键 → 紧凑 JSON 输出），用于把 gatekeeper-cli.sh 的内联 payload 下沉（棘轮 89→88）；不读写 state、不进 state 热路径，state 套件场景口径与基线不变，无需重采；本区间内 6 个入口无改动；新增 gk_json_pick.py 发生在该点之前，属无状态纯变换",
-        "prev": "783d0b20",
-        "scope": "comments-only"
+        "reason": "锚点后 gk_satellite.py 修复 commit 单源解析/基名撞车（8994a86b）；基线场景集合与 bench.map 未变（机器可验）",
+        "prev": "2c0626b5ae9f85f6e968734df319024a06199a69",
+        "scope": "scenarios-unchanged"
       }
     }
   },
@@ -232,14 +232,16 @@
         "scripts/gk_public_bridge.py",
         "scripts/gk_release_notes.py",
         "scripts/gk_repo_index.py",
-        "scripts/gk_list_registry.py"
+        "scripts/gk_list_registry.py",
+        "scripts/gk_install_surface.py"
       ],
       "cli": [],
       "tests": [
         "scripts/test_gk_release_preflight.py",
         "scripts/test_gk_public_bridge.py",
         "scripts/test_gk_release_notes.py",
-        "scripts/test_pack_release.py"
+        "scripts/test_pack_release.py",
+        "scripts/test_install_uninstall.py"
       ]
     },
     {
@@ -636,14 +638,16 @@
     },
     {
       "id": "crypto-agility",
-      "title": "加密敏捷层：签名算法提供者注册表与生命周期数据表（CA1）",
+      "title": "加密敏捷层：签名算法提供者注册表与生命周期数据表",
       "doc": "references/crypto-agility.md",
       "entrypoints": [
-        "scripts/gk_crypto_alg.py"
+        "scripts/gk_crypto_alg.py",
+        "scripts/gk_crypto_cli.py"
       ],
       "cli": [],
       "tests": [
-        "scripts/test_gk_crypto_alg.py"
+        "scripts/test_gk_crypto_alg.py",
+        "scripts/test_gk_crypto_cli.py"
       ],
       "origin": "auto"
     }

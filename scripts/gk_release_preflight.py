@@ -8,7 +8,7 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 `pack_release.py` 不认），且 publish 步要求的 `dist/PROVENANCE.json` 从未产出。
 本脚本把这些契约在**打包前**变成可执行判据（fail-loud），而不是等 CI 红。
 
-二十五项检查（全部确定性、零网络）
+二十六项检查（全部确定性、零网络）
 ================================
 1. `pack_contract`   workflow 中 `pack_release.py` 用到的 flag ⊆ 脚本 parser 支持的 flag；
 2. `pack_fixture`    用最小夹具真跑一次 `pack(... --source-*)`，断言 zip / manifest /
@@ -48,6 +48,8 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
                      SKIP 并写明缺哪一面（不假绿）。不得写成两棵 git 树直接相等（导出有匿名化）。
 25. bench_workflow_artifacts bench 工作流产物名一致性（2026-12-31）：compare 的 --<suite> 输入
                      basename 必须由前序步骤实际产出（gk_bench_<suite>-<mode>.json 或重定向目标）。
+26. install_surface    安装/卸载 ↔ 导出面 回环核对（2026-12-31）：安装面清单新鲜 / dry-run 安装
+                     结果与清单一致 / dry-run 卸载无残留。
 用法：`python scripts/gk_release_preflight.py [--json] [--version vX.Y.Z]`；
 退出码 0 = 全绿，1 = 有失败。
 `oss_scrub.py export` 会在**导出树**内自动再跑一次（`--skip-preflight` 可显式跳过）。
@@ -60,6 +62,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1286,6 +1289,77 @@ def release_triangulation_check(version=""):
                        % (v, priv[:8], v, want[:12], rec, zsha[:12]))}
 
 
+def install_surface_check() -> dict:
+    """安装/卸载 ↔ 导出面 回环核对（2026-12-31）。
+
+    事故：install.sh 手写覆盖范围（scripts/references/monitor-schemas/assets + 根核心），
+    导出面扩到 schema/ gk_sdk/ vendor/ zthl/ 后漏装，且无任何机检发现。
+    判据三项：① references/install-surface.json 与当前导出面派生一致（新鲜）；
+    ② dry-run 安装到临时目录后文件集 == 清单；③ dry-run 卸载后临时目录无文件残留。
+    """
+    try:
+        import gk_install_surface as IS
+    except Exception as e:  # noqa: BLE001
+        return {"id": "install_surface", "status": "FAIL",
+                "detail": "导入 gk_install_surface 失败：%s" % e}
+    ok, detail = IS.check(str(ROOT))
+    if not ok:
+        return {"id": "install_surface", "status": "FAIL", "detail": detail}
+    man = json.loads((ROOT / IS.MANIFEST_REL).read_text(encoding="utf-8"))
+    want = sorted(man.get("files") or [])
+    bash = shutil.which("bash") or ""
+    if not bash:
+        return {"id": "install_surface", "status": "SKIP", "detail": detail + "；无 bash ⟹ 跳过安装回环"}
+    inst = ROOT / "install.sh"
+    uninst = ROOT / "uninstall.sh"
+    if not inst.is_file() or not uninst.is_file():
+        return {"id": "install_surface", "status": "SKIP",
+                "detail": detail + "；缺 install/uninstall 脚本 ⟹ 跳过回环"}
+    tmp = tempfile.mkdtemp(prefix="gk-install-rt-")
+    try:
+        env = os.environ.copy()
+        env["HOME"] = tmp
+        env["GK_HOOKS_JSON"] = os.path.join(tmp, "hooks.json")
+        dest = os.path.join(tmp, "dest")
+        p = subprocess.run([bash, str(inst), "--dest", dest, "--no-hooks"], cwd=str(ROOT), env=env,
+                           capture_output=True, text=True, timeout=900)
+        if p.returncode != 0:
+            return {"id": "install_surface", "status": "FAIL",
+                    "detail": "dry-run install rc=%d：%s" % (p.returncode, (p.stderr or p.stdout)[-300:])}
+        got = []
+        for dp, _dn, fns in os.walk(dest):
+            for n in fns:
+                rel = os.path.relpath(os.path.join(dp, n), dest).replace(os.sep, "/")
+                if rel == ".spz-manifest":
+                    continue
+                got.append(rel)
+        got.sort()
+        if got != want:
+            miss = sorted(set(want) - set(got))
+            extra = sorted(set(got) - set(want))
+            return {"id": "install_surface", "status": "FAIL",
+                    "detail": "安装结果与清单不符：漏 %d（%s）；多 %d（%s）"
+                              % (len(miss), ", ".join(miss[:4]), len(extra), ", ".join(extra[:4]))}
+        q = subprocess.run([bash, str(uninst), "--dest", dest, "--yes"], cwd=str(ROOT), env=env,
+                           capture_output=True, text=True, timeout=900)
+        if q.returncode != 0:
+            return {"id": "install_surface", "status": "FAIL",
+                    "detail": "dry-run uninstall rc=%d：%s" % (q.returncode, (q.stderr or q.stdout)[-300:])}
+        left = []
+        for dp, _dn, fns in os.walk(dest):
+            for n in fns:
+                left.append(os.path.relpath(os.path.join(dp, n), dest).replace(os.sep, "/"))
+        if left:
+            return {"id": "install_surface", "status": "FAIL",
+                    "detail": "卸载后残留 %d 个文件：%s" % (len(left), ", ".join(sorted(left)[:6]))}
+        return {"id": "install_surface", "status": "PASS",
+                "detail": "导出↔安装↔卸载回环一致（%d 文件）：清单新鲜 / 安装到位 / 卸载无残留" % len(want)}
+    except subprocess.TimeoutExpired:
+        return {"id": "install_surface", "status": "FAIL", "detail": "dry-run install/uninstall 超时"}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def commit_message_check() -> dict:
     """commit 注释完整性/正确性（最近 20 个提交，禁用改动窗口外历史误伤）。"""
     if not _git_out(["rev-parse", "--is-inside-work-tree"]).strip():
@@ -1383,7 +1457,8 @@ def run_all(version: str = "") -> dict:
               comment_integrity_check(), public_history_check(),
               public_head_match_check(), public_tag_registry_check(),
               zenodo_contract_check(), release_triangulation_check(version),
-              bench_workflow_artifacts_check(), commit_message_check(), paper_facts_check()]
+              bench_workflow_artifacts_check(), install_surface_check(),
+              commit_message_check(), paper_facts_check()]
     # 2026-11-08：允许 SKIP（性能门在导出树/显式关闭时跳过）。FAIL 仍判红（fail-closed 不变）。
     # 2026-11-16：WARN 也放行 —— WARN 的语义就是「已确认可接受/环境能力不足」，若判红
     #   则依赖缺失（如 CI 无 PyYAML）会让整条预检恒红，WARN 与 PASS 的区分失去意义。

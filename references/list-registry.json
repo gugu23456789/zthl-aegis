@@ -258,6 +258,19 @@
       "exported": true
     },
     {
+      "id": "gk_install_surface._SKIP_DIRS",
+      "kind": "exemption",
+      "file": "scripts/gk_install_surface.py",
+      "symbol": "_SKIP_DIRS",
+      "line": 24,
+      "referenced_by": [
+        "scripts/gk_plan_lint.py",
+        "scripts/gk_repo_index.py"
+      ],
+      "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
+      "exported": true
+    },
+    {
       "id": "gk_json_utils._READY_DIRS",
       "kind": "registry",
       "file": "scripts/gk_json_utils.py",
@@ -378,6 +391,7 @@
       "symbol": "_SKIP_DIRS",
       "line": 231,
       "referenced_by": [
+        "scripts/gk_install_surface.py",
         "scripts/gk_repo_index.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
@@ -478,6 +492,7 @@
       "symbol": "_SKIP_DIRS",
       "line": 45,
       "referenced_by": [
+        "scripts/gk_install_surface.py",
         "scripts/gk_plan_lint.py"
       ],
       "failure_mode": "fail-open（豁免类；命中即跳过对应检查）",
@@ -750,9 +765,9 @@
       "referenced_by": [
         "scripts/gk_doc_align.py",
         "scripts/gk_docgen_facts.py",
+        "scripts/gk_install_surface.py",
         "scripts/gk_list_registry.py",
-        "scripts/gk_red_keyleak.py",
-        "scripts/gk_sbom.py"
+        "scripts/gk_red_keyleak.py"
       ],
       "failure_mode": "fail-open（文件不可读 → 空排除面，不误伤）",
       "exported": true

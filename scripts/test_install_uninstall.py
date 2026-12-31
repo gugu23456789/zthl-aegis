@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,9 @@ def _run(args, tmp_path, cwd=None):
 
 
 def _install(tmp_path, src, dest, *extra):
+    """安装前按当前夹具重算安装面清单（install.sh 已改为按 references/install-surface.json 照单复制）。"""
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "gk_install_surface.py"),
+                    "--write", "--root", _bash_path(src)], check=True, capture_output=True)
     return _run([src / "install.sh", "--dest", dest, "--no-hooks", *extra], tmp_path)
 
 

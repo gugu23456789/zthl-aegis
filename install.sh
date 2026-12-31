@@ -115,31 +115,25 @@ copy_tree() {
   done < <(find "$src" -type f -not -name '*.bak' -not -name '*.bak-*' -not -name '*.pyc' -print0)
 }
 
-# 核心文件
-for f in gatekeeper-cli.sh AGENTS.md CLAUDE.md SKILL.md install.sh uninstall.sh; do
-  [ -f "$SCRIPT_DIR/$f" ] && copy_managed "$SCRIPT_DIR/$f" "$DEST/$f"
-done
-
-# scripts/
-mkdir -p "$DEST/scripts"
-for f in "$SCRIPT_DIR"/scripts/*; do
-  [ -f "$f" ] && copy_managed "$f" "$DEST/scripts/$(basename "$f")"
-done
-
-# references/（**含子目录**：agent-families 等；原 `[ -f ]` 过滤会把目录整体漏装 ⟹
-#   `gk_agent_family` 找不到族定义，coder 档位静默降级。find 递归 + 逐文件 copy_managed）
-copy_tree "$SCRIPT_DIR/references" "$DEST/references"
-
-# monitor-schemas/
-if [ -d "$SCRIPT_DIR/monitor-schemas" ]; then
-  mkdir -p "$DEST/monitor-schemas"
-  for f in "$SCRIPT_DIR"/monitor-schemas/*; do
-    [ -f "$f" ] && copy_managed "$f" "$DEST/monitor-schemas/$(basename "$f")"
-  done
+# ─── 安装面（单一来源：references/install-surface.json；导出面 minus install_exclude）───
+# 2026-12-31：原手写覆盖范围（scripts/references/monitor-schemas/assets + 根核心），导出面扩到
+#   schema/ gk_sdk/ vendor/ zthl/ 等后漏装且无机检 ⟹ 改成按生成清单照单复制。
+SURFACE="$SCRIPT_DIR/references/install-surface.json"
+if [ ! -f "$SURFACE" ]; then
+  echo "ERROR: install-surface.json not found: $SURFACE（先跑 python3 scripts/gk_install_surface.py --write）" >&2
+  exit 1
 fi
-
-# assets/（运行资产：ECharts 离线渲染；缺它 MoA 报告会**静默**降级为 SVG ⟹ 必须装）
-copy_tree "$SCRIPT_DIR/assets" "$DEST/assets"
+while IFS= read -r rel; do
+  [ -z "$rel" ] && continue
+  src="$SCRIPT_DIR/$rel"
+  if [ ! -f "$src" ]; then
+    echo "  WARN: manifest entry missing in source (skip): $rel"
+    continue
+  fi
+  dst="$DEST/$rel"
+  mkdir -p "$(dirname "$dst")"
+  copy_managed "$src" "$dst"
+done < <(python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));print(chr(10).join(d.get("files") or []))' "$SURFACE")
 
 # ─── Cron 调度器目录 ───
 CRON_DIR="$HOME/.gatekeeper/cron"

@@ -103,6 +103,7 @@ def _fail(msg, **extra):
 
 
 def cmd_hash(a):
+    """计算并输出单个文件的 sha256 与大小（离线只读）。"""
     if not os.path.isfile(a.path):
         _out({"ok": False, "error": "文件不存在: %s" % a.path}, 2)
     _out({"ok": True, "path": os.path.abspath(a.path),
@@ -110,6 +111,7 @@ def cmd_hash(a):
 
 
 def cmd_record(a):
+    """把一条带来源的物证登记进取证台账（禁无源入账）。"""
     if not os.path.isfile(a.path):
         _out({"ok": False, "error": "文件不存在: %s" % a.path}, 2)
     if not a.id or not a.id.strip():
@@ -135,6 +137,7 @@ def cmd_record(a):
 
 
 def cmd_check(a):
+    """核对某 id 的文件哈希是否与台账登记一致（未登记即拒）。"""
     if not os.path.isfile(a.path):
         _out({"ok": False, "error": "文件不存在: %s" % a.path}, 2)
     d = _load(a.ledger)
@@ -149,6 +152,7 @@ def cmd_check(a):
 
 
 def cmd_verify_ledger(a):
+    """校验整本取证台账自身完整性（字段/哈希/重复 id）。"""
     d = _load(a.ledger)
     errs, seen = [], set()
     for i, it in enumerate(d["items"]):
@@ -259,6 +263,7 @@ def inspect_archive(path):
 
 
 def cmd_inspect(a):
+    """检查归档文件内部成员清单与哈希。"""
     if not os.path.isfile(a.path):
         _out({"ok": False, "error": "文件不存在: %s" % a.path}, 2)
     _out(inspect_archive(a.path), 0)
@@ -291,6 +296,7 @@ def check_tree(repo, ledger_path=DEFAULT_LEDGER):
 
 
 def cmd_check_tree(a):
+    """按台账校验目标仓库树内已登记文件（check_tree 的 CLI 入口）。"""
     r = check_tree(a.repo, a.ledger)
     _out(r, 0 if r.get("ok") else 2)
 
@@ -331,6 +337,7 @@ def cmd_query(a):
 
 
 def main():
+    """CLI 入口：子命令分派（取证台账 hash/record/check/verify/inspect/check-tree/query）。"""
     ap = argparse.ArgumentParser(description="三方物哈希取证与机检（离线，只本地计算）")
     ap.add_argument("--ledger", default=DEFAULT_LEDGER)
     sub = ap.add_subparsers(dest="cmd", required=True)
