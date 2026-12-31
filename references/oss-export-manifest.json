@@ -1,9 +1,9 @@
 {
  "schema": "gk-oss-export-manifest/1",
  "note": "导出指纹：路径 + sha256（清单自排除）；tree_sha256 可离线重算复核公开 tag。",
- "source_commit": "110bfc0ca97bf136c6b5519dee8f25f131475d13",
+ "source_commit": "a21408addda66aad0b006f3f2e5f8f9152e52854",
  "count": 1078,
- "tree_sha256": "1d8d1a303289ab5d7eaec85f4cb9bcb6b83dd2308a6715208d4d6dab0880aef5",
+ "tree_sha256": "60df7ebcaceca0f6d5c456f406d2188116c365e2ec83d50d6dee572f45b95369",
  "files": [
   {
    "path": ".gitattributes",
@@ -3395,7 +3395,7 @@
   },
   {
    "path": "scripts/test_gk_package_integrity.py",
-   "sha256": "0d0eb7781e148d6ed4a773c5ccb897c2d02782d9e451238d6c8ccc51ba9c1a9d"
+   "sha256": "383198af7ced02c30c5ffc2e35b8dcecaf5574e23f6808593f6ca96755d7f316"
   },
   {
    "path": "scripts/test_gk_paper_parity.py",

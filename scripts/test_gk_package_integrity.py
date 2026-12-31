@@ -86,6 +86,13 @@ def test_install_skips_transient_temp_and_lock_files(tmp_path):
     (src / "references" / "keep.json").write_text("{}", encoding="utf-8")
     (src / "references" / "subagent-context.json.sig.tmp.12345").write_text("x", encoding="utf-8")
     (src / "references" / "subagent-context.json.lock").write_text("", encoding="utf-8")
+    # install.sh 已按安装面清单执行；夹具给出清单并故意带入瞬态条目，验证 copy_managed 仍拒装。
+    (src / "references" / "install-surface.json").write_text(
+        '{"schema": "gk-install-surface/1", "files": ['
+        '"install.sh", "gatekeeper-cli.sh", "references/keep.json", '
+        '"references/subagent-context.json.sig.tmp.12345", '
+        '"references/subagent-context.json.lock"]}',
+        encoding="utf-8")
     dest = tmp_path / "inst"
     env = dict(os.environ, HOME=_bash_path(tmp_path), TRAE_ENV="cn")
     cp = subprocess.run(["bash", _bash_path(src / "install.sh"),
