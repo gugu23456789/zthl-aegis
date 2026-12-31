@@ -67,6 +67,8 @@ def derive(root="."):
             rel = p.relative_to(root).as_posix()
             if n == ".git" or n.startswith(".gatekeeper"):
                 continue
+            if rel == "references/oss-export-manifest.json":
+                continue
             if n.endswith((".pyc", ".pyo", ".tmp", ".lock")):
                 continue
             if excl(rel):

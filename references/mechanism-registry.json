@@ -81,10 +81,10 @@
         "scope": "comments-only"
       },
       "release-pipeline": {
-        "head": "ca485d386dbc0f28b34a3c50fa379a825f147282",
+        "head": "1533c1abfc40cbfab3f5b4cae263003bf4dde6b0",
         "at": "2026-12-30",
-        "reason": "入口改动：新增 install_surface 回环核对 + 安装面清单链；基线场景集合与 bench.map 未变（机器可验）",
-        "prev": "469ef64aac7e8003e7198de6982df4554bbd5e76",
+        "reason": "入口小改：安装面派生排除导出指纹清单；基线场景集合与 bench.map 未变（机器可验）",
+        "prev": "ca485d386dbc0f28b34a3c50fa379a825f147282",
         "scope": "scenarios-unchanged"
       },
       "state-write-path": {
