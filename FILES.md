@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1080 个文件。**
+**共 1081 个文件。**
 
 ## 索引生成物
 
@@ -1032,6 +1032,7 @@
 - [scripts/test_gk_subagent_unlogged.py](scripts/test_gk_subagent_unlogged.py) — Python 模块
 - [scripts/test_gk_supply_verify.py](scripts/test_gk_supply_verify.py) — Python 模块
 - [scripts/test_gk_swe_rb_loader.py](scripts/test_gk_swe_rb_loader.py) — test_gk_swe_rb_loader.py — swe-rb 插件加载安全网测试（2026-08-31）。
+- [scripts/test_gk_t1a_instrumentation.py](scripts/test_gk_t1a_instrumentation.py) — Python 模块
 - [scripts/test_gk_tamper_detect.py](scripts/test_gk_tamper_detect.py) — Python 模块
 - [scripts/test_gk_task_gate.py](scripts/test_gk_task_gate.py) — test_gk_task_gate.py -- Tests for gk_task_gate.py（入站窄任务数据管道节点，F-REV-21）
 - [scripts/test_gk_task_gate_group_tasks.py](scripts/test_gk_task_gate_group_tasks.py) — Python 模块

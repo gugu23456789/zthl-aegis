@@ -1,7 +1,7 @@
 {
  "schema": "gk-install-surface/1",
  "note": "安装面清单：导出面 minus install_exclude（单一来源）；install.sh 按本单执行，uninstall 按 .spz-manifest 反删。",
- "count": 1022,
+ "count": 1023,
  "files": [
   "LICENSE",
   "SKILL.md",
@@ -934,6 +934,7 @@
   "scripts/test_gk_subagent_unlogged.py",
   "scripts/test_gk_supply_verify.py",
   "scripts/test_gk_swe_rb_loader.py",
+  "scripts/test_gk_t1a_instrumentation.py",
   "scripts/test_gk_tamper_detect.py",
   "scripts/test_gk_task_gate.py",
   "scripts/test_gk_task_gate_group_tasks.py",

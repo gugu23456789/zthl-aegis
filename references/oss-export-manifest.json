@@ -1,9 +1,9 @@
 {
  "schema": "gk-oss-export-manifest/1",
  "note": "导出指纹：路径 + sha256（清单自排除）；tree_sha256 可离线重算复核公开 tag。",
- "source_commit": "a05cb4c49c51e515f46a87ab31813f92ff1f8144",
- "count": 1083,
- "tree_sha256": "5bbbb600f249998b3ca07d1b8d7f33d360efc4fb5dce8845a21566dcc43573c8",
+ "source_commit": "b7f4d5ec1cf08b47dafe974bcabc25c584d2a26d",
+ "count": 1084,
+ "tree_sha256": "1d73a8f09beb917ba5c75af9dc81c58d7c0e7efaf04b03c30c81f19c659889c4",
  "files": [
   {
    "path": ".gitattributes",
@@ -55,7 +55,7 @@
   },
   {
    "path": "FILES.md",
-   "sha256": "f11beabe98fa8d9bdc5d413bedc8a62c69daee0353d432e39efea94e70a7c013"
+   "sha256": "94b1db24ce5e09bf1cbb58530bcf873a434b26c43212dc685595ffc32a52dee1"
   },
   {
    "path": "LICENSE",
@@ -223,7 +223,7 @@
   },
   {
    "path": "SKILL.md",
-   "sha256": "ccb5a44aa946fdcb230dd034e448420e50ee1934e93779c4ff2d360fe3c0ccf6"
+   "sha256": "9da449dc6bce5ded7e51281bf77af81bae77096302960c6a3db3fa80bfd190a3"
   },
   {
    "path": "THIRD_PARTY_LICENSES/Apache-2.0.txt",
@@ -255,7 +255,7 @@
   },
   {
    "path": "gatekeeper-cli.sh",
-   "sha256": "a09e349bc4ad1ef141d1ca982a1be5d67decb88e7bd369af101e2debaed6d2cf"
+   "sha256": "c111a97d5efd6c0f9b2c2969d99d9bec56fce51fc67d0b0e6b6a329fa5be25b7"
   },
   {
    "path": "gk_sdk/__init__.py",
@@ -551,7 +551,7 @@
   },
   {
    "path": "references/architecture-overview.md",
-   "sha256": "78ee528a4afd78139d56ab30ea4bc66e6a67dc671f974a162ae4c18d406b83ac"
+   "sha256": "cb0e1eb194e5f8dcbeedebe2db006d7dcf0d44b373f74c8a149cd851d3aa6cb7"
   },
   {
    "path": "references/archive.json",
@@ -579,7 +579,7 @@
   },
   {
    "path": "references/claim-facts.json",
-   "sha256": "3481a0196623a09c1e486a86578a10a51a6685189f6a36d128a92d8883857f0b"
+   "sha256": "0e34d6b7ed30bb60b4b01851abc7b70bdfcc1bfb19e9d0266c6e294462860ca0"
   },
   {
    "path": "references/cli-protocol.md",
@@ -635,7 +635,7 @@
   },
   {
    "path": "references/install-surface.json",
-   "sha256": "ca31828a0618381ac3ef4ac44c9549670de6dac9db78eaec2bea2cd91cb7b463"
+   "sha256": "3464e6babbcb5ea84af6808494eee912abf8081620ab70da4ce8baa0d3e49463"
   },
   {
    "path": "references/list-registry.json",
@@ -1219,7 +1219,7 @@
   },
   {
    "path": "scripts/gk_chain.py",
-   "sha256": "fd8cd9063ee908bc4df646527a965d7cb70e6c6398082050a7c3b0b2854ddf17"
+   "sha256": "7b115fb7956ca5b6f9dad5b15f88fd0b038538aea894864fd834d296754f174b"
   },
   {
    "path": "scripts/gk_ci_security_lint.py",
@@ -1919,7 +1919,7 @@
   },
   {
    "path": "scripts/gk_token_ledger.py",
-   "sha256": "80386ebb652860f28b301ec9cd1e0b8eb843eb43ae57c7df58a0ea85a45ce1a0"
+   "sha256": "0f4e0b735cef8861e032d661428c769e4b8706f8f5323992692acd2fa05b5543"
   },
   {
    "path": "scripts/gk_trash_cron.sh",
@@ -2067,7 +2067,7 @@
   },
   {
    "path": "scripts/subagent_runner.py",
-   "sha256": "2a087b89b3ed7002bec94b7b7aa2bc8032e83fe544cea42fcbcd296affedee7a"
+   "sha256": "c5efbf36246c4cecbacf912e3761641a45c1b379fc3cae16588e5883198206ad"
   },
   {
    "path": "scripts/test_agent_cli_wiring.py",
@@ -2599,7 +2599,7 @@
   },
   {
    "path": "scripts/test_gk_chain.py",
-   "sha256": "b4ad90c2e8300c878bb29151b61a42ea68fc982d87c670c52756197dca3d558a"
+   "sha256": "b7d7ed5e595e4a28f5dc212e94f941dbf420be8566f2dcf37dd11d6167d38040"
   },
   {
    "path": "scripts/test_gk_ci_security_lint.py",
@@ -3974,6 +3974,10 @@
    "sha256": "f76937b8ff2f29370753f1f53e256e02c51bb1306671a56a71fa2dfc3bb08f51"
   },
   {
+   "path": "scripts/test_gk_t1a_instrumentation.py",
+   "sha256": "99a10a8863ac8bd39cf695417584461546c72bce08a279042d58686ae2d5bea0"
+  },
+  {
    "path": "scripts/test_gk_tamper_detect.py",
    "sha256": "91a190fbdef2102fffb052a2deaac5cbb975b6fecd2564a8bea2dbb78d8c2f3c"
   },
@@ -4007,7 +4011,7 @@
   },
   {
    "path": "scripts/test_gk_token_ledger.py",
-   "sha256": "0cf7872f93bf43402928e6a58fdacd9db6c35555a77739b72fab3b582e7feba2"
+   "sha256": "b8d7b7b6d07d79421672af30ff3376bf19c936f5f69dea1a16f3f6d6b156b6ee"
   },
   {
    "path": "scripts/test_gk_tokenizer_timeout.py",

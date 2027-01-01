@@ -130,6 +130,8 @@ def test_run_all_ok():
     res = C.run_chain("audit", C.select_steps("audit", only=["AUDIT-STATE", "AUDIT-MEMORY"]),
                       runner=r)
     assert res["ok"] is True and res["executed"] == 2 and res["failed_step"] is None
+    assert all(isinstance(s.get("wall_ms"), (int, float)) and s["wall_ms"] >= 0
+               for s in res["steps"]), res["steps"]
 
 
 def test_run_stops_on_first_failure():

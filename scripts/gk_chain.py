@@ -34,6 +34,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -237,10 +238,15 @@ def run_chain(name: str, steps: list, *, dry_run: bool = False, state: str = "",
 
     for i, step in enumerate(steps, 1):
         argv = build_argv(step, dry_run=dry_run)
+        # 2027-01-01（T1a 链站 wall 薄埋点）：仅记录本步 subprocess 墙钟（毫秒，1 位小数）；
+        #   不参与判定、不改退出码；CLI 分发侧同名口径写入 <STATE_FILE>.cli-wall.jsonl。
+        _wall_t0 = time.perf_counter()
         rc, out, err = runner(argv, env, cwd)
+        _wall_ms = round((time.perf_counter() - _wall_t0) * 1000.0, 1)
         parsed = extract_last_json(out or "")
         ok = _result_ok(rc, parsed)
         rec = {"node": step.node, "argv": argv, "ok": ok, "rc": rc,
+               "wall_ms": _wall_ms,
                "result": parsed if parsed is not None else (out or "").strip()[-800:]}
         if parsed is None:
             rec["error"] = "NON_JSON_OUTPUT"

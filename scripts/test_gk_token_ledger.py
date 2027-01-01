@@ -31,12 +31,20 @@ def _mk_reports(d: Path) -> None:
                         "cost": 11, "calls": [{"prompt_tokens": 50}]},
     }), encoding="utf-8")
     (d / "d.json").write_text(json.dumps({"mode": "subagent", "task": "no usage"}), encoding="utf-8")
+    (d / "e.json").write_text(json.dumps({
+        "mode": "subagent", "task": "随意任务但带透传 stage",
+        "token_usage": {"raw": 10, "hit": 8, "miss": 2, "completion": 1,
+                        "reasoning": 0, "rounds": 1, "prefix_changes": 0,
+                        "cost": 5, "stage": "ECO-VERIFY",
+                        "calls": [{"prompt_tokens": 10}]},
+    }), encoding="utf-8")
     (d / "bad.json").write_text("{not json", encoding="utf-8")
 
 
 def test_classify_stage_rules():
     """stage 推断规则：显式优先；plan-refinement / paper-review / red / audit / other。"""
     assert TL.classify_stage({"stage": "ECO-EDIT"}) == ("ECO-EDIT", "explicit")
+    assert TL.classify_stage({"task": "x", "token_usage": {"stage": "ECO-VERIFY"}}) == ("ECO-VERIFY", "explicit")
     assert TL.classify_stage({"task": "plan-refinement: docs/x.md"})[0] == "plan-refinement"
     assert TL.classify_stage({"task": "【preflight 证据摘要】通道=standing"})[0] == "plan-refinement"
     assert TL.classify_stage({"task": "你是 ACM 审稿人"})[0] == "paper-review"
@@ -50,8 +58,8 @@ def test_aggregate_stage_totals_and_share(tmp_path):
     _mk_reports(tmp_path)
     doc = TL.build(str(tmp_path), hit_ratio=0.02, output_ratio=1.0)
     assert doc["schema"] == TL.SCHEMA
-    assert doc["source"]["json_files"] == 5 and doc["source"]["unreadable"] == 1
-    assert doc["summary"]["with_token_usage"] == 3
+    assert doc["source"]["json_files"] == 6 and doc["source"]["unreadable"] == 1
+    assert doc["summary"]["with_token_usage"] == 4
     pr = doc["stages"]["plan-refinement"]
     assert pr["reports"] == 2 and pr["calls"] == 3 and pr["rounds"] == 3, pr
     assert pr["hit"] == 900 and pr["miss"] == 150 and pr["completion"] == 70, pr
@@ -63,6 +71,7 @@ def test_aggregate_stage_totals_and_share(tmp_path):
                                 "completion": round(70 / 238, 4)}, pr["cost_share"]
     assert pr["prefix_change_rate"] == round(1 / 3, 4), pr
     assert "paper-review" in doc["stages"] and doc["stages"]["paper-review"]["reports"] == 1
+    assert "ECO-VERIFY" in doc["stages"], "token_usage.stage 透传应作为显式 stage 归因"
 
 
 def test_hit_ratio_changes_cost_share(tmp_path):

@@ -3396,7 +3396,9 @@ async def main():
         evidence_anchor=evidence_anchor,  # F-REV-97：evidence 定位锚机检（ok|incomplete）
         # F-REV-82：token 五元组留痕 + 本次档位上下限（供标定；cost 是当量口径，raw 只作量级参考）
         token_usage={**_BUDGET["usage"], "calls": _BUDGET["usage_calls"],
-                     "cap": _BUDGET_TOKEN_CAP, "item_cap": _BUDGET_ITEM_CAP},
+                     "cap": _BUDGET_TOKEN_CAP, "item_cap": _BUDGET_ITEM_CAP,
+                     # 2027-01-01（T1a）：state.stage 经 GK_SUBAGENT_STAGE 透传，供 stage 级汇总精确归因
+                     "stage": os.environ.get("GK_SUBAGENT_STAGE", "")},
         # 2026-10-19：结构化逐断言 + 实际工具调用总数（tools_used 是发放清单）。
         assertions=assertions,
         tool_call_count=int(_BUDGET.get("tool_calls", 0)),

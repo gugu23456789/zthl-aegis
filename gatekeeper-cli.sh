@@ -5387,12 +5387,17 @@ print('true' if task_in_pipeline(os.environ.get('STATE_FILE',''), os.environ.get
     #   shell 变量 ⟹ `declare -p` 看不见）。同因一并修复 GK_*_EVIDENCE（F-REV-11 C2 证据面，
     #   ECC-8D14BC1BDC47）与 SUBAGENT_ID（报告↔history 对账，ECC-241DB931377F）。
     #   空值仍跳过（保 F-REV-91「空串不进白名单」约束）；缩进保持 4 空格（测试定位契约）。
+    # 2027-01-01（T1a state.stage 透传）：把当前 state.stage 随环境传给 subagent_runner，
+    #   runner 写入 token_usage.stage，供 gk_token_ledger 做精确 stage 归因（旧报告靠推断）。
+    local _gk_sub_stage=""
+    _gk_sub_stage=$(json_val "$STATE_FILE" stage "" 2>/dev/null || true)
+    [ -n "$_gk_sub_stage" ] && export GK_SUBAGENT_STAGE="$_gk_sub_stage"
     export SUBAGENT_ID="$subagent_id" SUBAGENT_ROLE="$subagent_role"
     export GK_L0_EVIDENCE="${_l0ev:-}" GK_L3_EVIDENCE="${_l3ev:-}" GK_GATE_EVIDENCE="${_gtev:-}" \
            GK_WEB_EVIDENCE="${GK_WEB_EVIDENCE:-}"
     for _k in GX_NODE GX_JS GX_REPO SUBAGENT_ID SUBAGENT_ROLE GATEKEEPER_HMAC_KEY \
               GK_L0_EVIDENCE GK_L3_EVIDENCE GK_GATE_EVIDENCE GK_WEB_EVIDENCE SUBAGENT_IMAGES \
-              SUBAGENT_TOKEN_BUDGET SUBAGENT_ITEM_BUDGET SUBAGENT_TOOLS \
+              GK_SUBAGENT_STAGE SUBAGENT_TOKEN_BUDGET SUBAGENT_ITEM_BUDGET SUBAGENT_TOOLS \
               SUBAGENT_MAX_TOKENS SUBAGENT_TIMEOUT; do
       declare -p "$_k" >/dev/null 2>&1 || continue
       # 2026-10-10（ECC-3FD7DEAF6078 暴露）：`${!_k}` 是**间接展开**（把 `_k` 的**值**当变量名
@@ -13416,6 +13421,35 @@ _budget_snap() {  # → "<domain> <used> <remaining>"；不可用 → "- - -"
   STATE_FILE="${STATE_FILE:-}" GK_SESSION_ID="${GK_SESSION_ID:-}" \
   python3 "$(_gk_py_path "$SKILL_DIR/scripts/gk_budget_snap.py")" 2>/dev/null || echo "- - -"
 }
+# 2027-01-01（T1a CLI 分发 wall 薄埋点）：纯旁挂 JSONL，不改 stdout/exit/计费；
+#   默认写 <STATE_FILE>.cli-wall.jsonl；GK_CLI_WALL_LOG=<path> 覆盖、=0 关闭。
+_gk_wall_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local _v="${EPOCHREALTIME//[.,]/}"
+    printf '%s' "$(( 10#${_v:-0} / 1000 ))"
+    return 0
+  fi
+  local _v=""
+  _v=$(date +%s%3N 2>/dev/null || true)
+  case "$_v" in ''|*[!0-9]*) _v=0 ;; esac
+  printf '%s' "$_v"
+}
+_gk_cli_wall_log() {
+  local _cmd="${1:-}" _tgt="${2:-}" _ms="${3:-0}" _rc="${4:-0}"
+  [ "${GK_CLI_WALL_LOG:-1}" = "0" ] && return 0
+  local _p="${GK_CLI_WALL_LOG:-}"
+  if [ -z "$_p" ]; then
+    [ -n "${STATE_FILE:-}" ] && [ -f "${STATE_FILE:-}" ] || return 0
+    _p="${STATE_FILE}.cli-wall.jsonl"
+  fi
+  _cmd="${_cmd//[\"\\]/}"
+  _tgt="${_tgt//[\"\\]/}"
+  [ "${#_tgt}" -gt 60 ] && _tgt="${_tgt:0:60}"
+  _ms="${_ms//[!0-9-]/}"; [ -n "$_ms" ] || _ms=0
+  printf '{"ts":%s,"cmd":"%s","target":"%s","wall_ms":%s,"exit":%s}\n' \
+    "${EPOCHSECONDS:-$(date +%s)}" "$_cmd" "$_tgt" "$_ms" "$_rc" >> "$_p" 2>/dev/null || true
+  return 0
+}
 _bill_args="$*"
 _bill_b0=""
 # 只读命令零额外开销：仅 Gate 4 计费点（`pre-tool-check`）先取；CLI 计费块命中时再补取。
@@ -13477,8 +13511,10 @@ case "$cmd" in
       --skill-dir "$SKILL_DIR" ${STATE_FILE:+--state-file "$STATE_FILE"} "$@"
     ;;
 esac
+_gk_wall_t0=$(_gk_wall_ms)
 _dispatch "$cmd" "$@"
 _bill_rc=$?
+_gk_cli_wall_log "$cmd" "${2:-}" "$(( $(_gk_wall_ms) - _gk_wall_t0 ))" "$_bill_rc"
 if [ -n "$_bill_b0" ]; then
   _bill_b1=$(_budget_snap)
   read -r _bill_d0 _bill_u0 _bill_r0 <<<"$_bill_b0" || true

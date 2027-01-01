@@ -39,7 +39,8 @@ DEFAULT_DIR = ROOT / "docs" / "analysis" / "subagent"
 DEFAULT_OUT = ROOT / "docs" / "analysis" / "token-ledger-baseline.json"
 
 _STAGE_RULES_NOTE = (
-    "历史报告无显式 stage：优先用 report.stage；否则按 task/mode 规则推断"
+    "优先用显式 stage（report.stage 或 token_usage.stage；2027-01-01 起由 state.stage 透传）；"
+    "历史报告无显式字段则按 task/mode 规则推断"
     "（plan-refinement / paper-review / red / audit / other），stage_source=inferred"
 )
 
@@ -58,6 +59,10 @@ def classify_stage(report):
     if not isinstance(report, dict):
         return "other", "inferred"
     explicit = str(report.get("stage") or "").strip()
+    if not explicit:
+        tu = report.get("token_usage")
+        if isinstance(tu, dict):
+            explicit = str(tu.get("stage") or "").strip()
     if explicit:
         return explicit, "explicit"
     task = str(report.get("task") or "").strip()
