@@ -17,6 +17,8 @@
   · **硬失败**：任一场景 `success_ops < total_ops`、崩溃 `checksum_ok` 不全、`tmp_left > 0`；
   · 发布门 wall（doc-release / security-lint）缺省只 **WARN**（CI 抖动大），
     `--strict-release` 才升为失败。
+  · **跨环境尾放大**（2027-01-01）：`--no-ratio` 模式下 `inv.tail_mult`（p99/p50）
+    降级 WARN（共享 runner 调度抖动会打穿该形状判据）；同环境严格模式仍判红。
   · 新增场景没有基线 ⟹ WARN（不阻断），避免新基准一上来就红。
 
 用法：
@@ -131,11 +133,17 @@ _GATE_RX = re.compile(r"^(.+)-s(\d+)(?:-p(\d+))?$")
 _SAT_RX = re.compile(r"^(.+)-n(\d+)-b(\d+)-p(\d+)$")
 
 
-def _invariants(cur: dict, res: dict, sections) -> None:
+def _invariants(cur: dict, res: dict, sections, *, no_ratio: bool = False) -> None:
     """按套件算绝对不变量；超限进 violations（带 `invariant: True` 便于区分回归项）。
 
     有 `noise` 标记（spread_cv>0.2）的场景降级 WARN —— 噪声里的形态偏差不判红，
     但持续出现会留在 warnings 里，逼人或加重复或改口径。
+
+    2027-01-01（bench-nightly 实测）：跨环境（Windows 基线 vs ubuntu-24.04 runner）时
+    `p99/p50` 尾放大对调度/IO 抖动敏感（实测 w32/w8 写场景 11.2–20.3x，但 success 全满、
+    spread_cv 低），同一写场景在共享 runner 上不满足「机器无关」假设。`no_ratio=True`
+    （`--no-ratio`，跨环境夜间作业/预检异环境）时把 tail_mult 降级 WARN；同环境严格模式
+    仍判红（test_invariant_tail_mult_red_when_exceeded 守住）。
     """
     def add(metric, scenario, detail, soft=False):
         (res["warnings"] if soft else res["violations"]).append(
@@ -153,7 +161,7 @@ def _invariants(cur: dict, res: dict, sections) -> None:
             if ratio > _INV["tail_mult_max"]:
                 add("inv.tail_mult", s.get("scenario"),
                     "p99/p50=%.1fx > %.0fx（尾放大）" % (ratio, _INV["tail_mult_max"]),
-                    soft=bool(s.get("noise")))
+                    soft=bool(s.get("noise")) or bool(no_ratio))
     # ② 写放大（gate 的 payload 极小 ⟹ 放大由 state 体积决定，不设同一上限）
     for suite in ("state", "satellite"):
         if suite not in sections:
@@ -569,7 +577,7 @@ def compare(baseline: dict, current: dict, tolerance: float = 1.25,
                       % (age, limit)})
 
     # 绝对不变量（形状判据）+ 违规 → 机制归因（2026-12-25）
-    _invariants(current, res, sections)
+    _invariants(current, res, sections, no_ratio=no_ratio)
     _attribute(res, _mech_map(current))
 
     res["ok"] = not res["violations"]

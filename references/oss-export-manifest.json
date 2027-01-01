@@ -1,9 +1,9 @@
 {
  "schema": "gk-oss-export-manifest/1",
  "note": "导出指纹：路径 + sha256（清单自排除）；tree_sha256 可离线重算复核公开 tag。",
- "source_commit": "a21408addda66aad0b006f3f2e5f8f9152e52854",
+ "source_commit": "5c0bb639d9d385e3a613c978feba0058513b23f3",
  "count": 1078,
- "tree_sha256": "60df7ebcaceca0f6d5c456f406d2188116c365e2ec83d50d6dee572f45b95369",
+ "tree_sha256": "c68cf09bd19f866c01fff17cf9a56e6475950a71e3e98930c18341d89bc1e087",
  "files": [
   {
    "path": ".gitattributes",
@@ -1159,7 +1159,7 @@
   },
   {
    "path": "scripts/gk_bench_compare.py",
-   "sha256": "d0bfdcee2d94e5ede4f2a5deeec25490a9df9374f6a0495afecad823e2a7a8f5"
+   "sha256": "9a12d04653ee7682cd6280685b0ea66c910aa5df461db820f9a9180d9289e2c5"
   },
   {
    "path": "scripts/gk_bench_gate.py",
@@ -2531,7 +2531,7 @@
   },
   {
    "path": "scripts/test_gk_bench_compare.py",
-   "sha256": "10c2465f0b81ad19dc86058f0e2cb66cf902aef97fb5cfdd940f7e1941eec694"
+   "sha256": "79a573dd686369f6974fd8ac514457975babb02da537d667e1f62891df76333c"
   },
   {
    "path": "scripts/test_gk_bench_repeat.py",

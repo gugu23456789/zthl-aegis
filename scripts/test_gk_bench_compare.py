@@ -505,6 +505,22 @@ def test_invariant_tail_mult_noise_downgrades_to_warning():
     assert r["ok"] and any(w["metric"] == "inv.tail_mult" for w in r["warnings"]), r
 
 
+def test_invariant_tail_mult_no_ratio_downgrades_cross_env_only():
+    """2027-01-01（nightly 实测）：跨环境 --no-ratio 下尾放大降 WARN；同环境仍判红。"""
+    cur = _inv_cur(state={"scenarios": [{"scenario": "w32-p1024-s131072", "write_amp": 1.0,
+                                         "latency": {"p50_ms": 10.0, "p99_ms": 200.0}}]})
+    strict = C.compare({}, cur)
+    assert not strict["ok"], strict
+    cross = C.compare({}, cur, no_ratio=True)
+    assert cross["ok"] and not cross["violations"], cross
+    assert any(w["metric"] == "inv.tail_mult" for w in cross["warnings"]), cross
+    # 同环境的其它硬形态判据（写放大）跨环境也不放行
+    bad_amp = _inv_cur(state={"scenarios": [{"scenario": "w", "write_amp": 99.0,
+                                             "latency": {"p50_ms": 10.0, "p99_ms": 20.0}}]})
+    r_amp = C.compare({}, bad_amp, no_ratio=True)
+    assert not r_amp["ok"] and any(v["metric"] == "inv.write_amp" for v in r_amp["violations"]), r_amp
+
+
 def test_invariant_write_amp_red():
     cur = _inv_cur(state={"scenarios": [{"scenario": "w", "write_amp": 9.0}]})
     r = C.compare({}, cur)
