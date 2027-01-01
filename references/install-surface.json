@@ -1,7 +1,7 @@
 {
  "schema": "gk-install-surface/1",
  "note": "安装面清单：导出面 minus install_exclude（单一来源）；install.sh 按本单执行，uninstall 按 .spz-manifest 反删。",
- "count": 1020,
+ "count": 1022,
  "files": [
   "LICENSE",
   "SKILL.md",
@@ -420,6 +420,7 @@
   "scripts/gk_test_gate.py",
   "scripts/gk_threat.py",
   "scripts/gk_threat_patterns.py",
+  "scripts/gk_token_ledger.py",
   "scripts/gk_trash_cron.sh",
   "scripts/gk_tri_consistency.py",
   "scripts/gk_turn_cache.py",
@@ -941,6 +942,7 @@
   "scripts/test_gk_test_gate.py",
   "scripts/test_gk_threat.py",
   "scripts/test_gk_threat_patterns.py",
+  "scripts/test_gk_token_ledger.py",
   "scripts/test_gk_tokenizer_timeout.py",
   "scripts/test_gk_trash_ttl_cron.py",
   "scripts/test_gk_turn_cache.py",

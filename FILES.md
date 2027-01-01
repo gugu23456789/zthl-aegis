@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1078 个文件。**
+**共 1080 个文件。**
 
 ## 索引生成物
 
@@ -518,6 +518,7 @@
 - [scripts/gk_test_gate.py](scripts/gk_test_gate.py) — Python 模块
 - [scripts/gk_threat.py](scripts/gk_threat.py) — Python 模块
 - [scripts/gk_threat_patterns.py](scripts/gk_threat_patterns.py) — Python 模块
+- [scripts/gk_token_ledger.py](scripts/gk_token_ledger.py) — Python 模块
 - [scripts/gk_trash_cron.sh](scripts/gk_trash_cron.sh) — Shell 脚本
 - [scripts/gk_tri_consistency.py](scripts/gk_tri_consistency.py) — gk_tri_consistency.py — 三面一致性闸（plan ↔ family ↔ finding_arms）。
 - [scripts/gk_turn_cache.py](scripts/gk_turn_cache.py) — Python 模块
@@ -1039,6 +1040,7 @@
 - [scripts/test_gk_test_gate.py](scripts/test_gk_test_gate.py) — Python 模块
 - [scripts/test_gk_threat.py](scripts/test_gk_threat.py) — per-sid 违约台账（gk_threat）—— 红先臂集（2026-11-11）。
 - [scripts/test_gk_threat_patterns.py](scripts/test_gk_threat_patterns.py) — test_gk_threat_patterns.py — 威胁模式单一来源（2026-11-04）。
+- [scripts/test_gk_token_ledger.py](scripts/test_gk_token_ledger.py) — Python 模块
 - [scripts/test_gk_tokenizer_timeout.py](scripts/test_gk_tokenizer_timeout.py) — 红先臂：tiktoken 无本地缓存会联网阻塞 ⟹ `token_length` 必须有界等待且可降级（2026-12-03）。
 - [scripts/test_gk_trash_ttl_cron.py](scripts/test_gk_trash_ttl_cron.py) — 红先测试：`.gk-trash` 自动释放 —— TTL 默认 3 天 + cron 作业编排（W1，2026-10-06）。
 - [scripts/test_gk_turn_cache.py](scripts/test_gk_turn_cache.py) — Python 模块

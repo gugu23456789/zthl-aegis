@@ -578,11 +578,13 @@
       "title": "实测事实聚合器（2026-12-24，证据轴素材链）。",
       "doc": "references/measure.md",
       "entrypoints": [
-        "scripts/gk_measure_collect.py"
+        "scripts/gk_measure_collect.py",
+        "scripts/gk_token_ledger.py"
       ],
       "cli": [],
       "tests": [
-        "scripts/test_gk_measure_collect.py"
+        "scripts/test_gk_measure_collect.py",
+        "scripts/test_gk_token_ledger.py"
       ],
       "origin": "auto"
     },

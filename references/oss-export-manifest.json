@@ -1,9 +1,9 @@
 {
  "schema": "gk-oss-export-manifest/1",
  "note": "导出指纹：路径 + sha256（清单自排除）；tree_sha256 可离线重算复核公开 tag。",
- "source_commit": "c04a2d6eb8c45b7f281c72226857f980667b6dd4",
- "count": 1081,
- "tree_sha256": "73dedbd7bd436487998def682c5459423f8cfa00fb688f8d766370ae1621d77b",
+ "source_commit": "a05cb4c49c51e515f46a87ab31813f92ff1f8144",
+ "count": 1083,
+ "tree_sha256": "5bbbb600f249998b3ca07d1b8d7f33d360efc4fb5dce8845a21566dcc43573c8",
  "files": [
   {
    "path": ".gitattributes",
@@ -55,7 +55,7 @@
   },
   {
    "path": "FILES.md",
-   "sha256": "32082af01aae86475d69b82e4323b5634fe68bf71b1872ad8f2bd680476dcc08"
+   "sha256": "f11beabe98fa8d9bdc5d413bedc8a62c69daee0353d432e39efea94e70a7c013"
   },
   {
    "path": "LICENSE",
@@ -635,7 +635,7 @@
   },
   {
    "path": "references/install-surface.json",
-   "sha256": "0e238461ee7660a518cc5e505d5dff07be8178beda861d217c3491ca49e681cb"
+   "sha256": "ca31828a0618381ac3ef4ac44c9549670de6dac9db78eaec2bea2cd91cb7b463"
   },
   {
    "path": "references/list-registry.json",
@@ -647,7 +647,7 @@
   },
   {
    "path": "references/measure.md",
-   "sha256": "237b191343608201fcf8600460d60f386afa1d123b647e95dac7ec7552d91b23"
+   "sha256": "15c3a4f7407a336581385bdb5dbc13f51c41956b5ca731923f653201df3ef5a3"
   },
   {
    "path": "references/measurements.json",
@@ -655,7 +655,7 @@
   },
   {
    "path": "references/mechanism-registry.json",
-   "sha256": "dedbeec285118b037a829610ef61c20d15166e8ef4569cfcc551ff03aa2b65a2"
+   "sha256": "881f25cd9c32d3cc5ab088053886806e7d18440e4625133c0bf2227be628a54b"
   },
   {
    "path": "references/meta-routing-protocol.md",
@@ -1916,6 +1916,10 @@
   {
    "path": "scripts/gk_threat_patterns.py",
    "sha256": "c2f02c2ace21de3fd0ddb4091785076a6112787fbe5579b2474c8d6436ec82c0"
+  },
+  {
+   "path": "scripts/gk_token_ledger.py",
+   "sha256": "80386ebb652860f28b301ec9cd1e0b8eb843eb43ae57c7df58a0ea85a45ce1a0"
   },
   {
    "path": "scripts/gk_trash_cron.sh",
@@ -4000,6 +4004,10 @@
   {
    "path": "scripts/test_gk_threat_patterns.py",
    "sha256": "1d432a75c5cb2a9b853a8b4970ac0f39553d8c79b764142b2114d764c3e8cbcc"
+  },
+  {
+   "path": "scripts/test_gk_token_ledger.py",
+   "sha256": "0cf7872f93bf43402928e6a58fdacd9db6c35555a77739b72fab3b582e7feba2"
   },
   {
    "path": "scripts/test_gk_tokenizer_timeout.py",

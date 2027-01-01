@@ -133,9 +133,9 @@ gk_measure_collect.py — 实测事实聚合器（2026-12-24，证据轴素材�
 <!-- GK-MECH:START id=measure-collect（由 scripts/gk_mechanism_docs.py 生成，勿手改） -->
 | 事实 | 值 | 来源（可复算） |
 |:--|:--|:--|
-| 入口脚本 | `gk_measure_collect.py` | `references/mechanism-registry.json` |
-| 公开函数 | 11（measure_collect 11） | `^def <name>` 计数（入口脚本合计） |
+| 入口脚本 | `gk_measure_collect.py` · `gk_token_ledger.py` | `references/mechanism-registry.json` |
+| 公开函数 | 18（measure_collect 11 / token_ledger 7） | `^def <name>` 计数（入口脚本合计） |
 | CLI 入口 | — | `gatekeeper-cli.sh`（`_CMD_REG` 或早期 case 分派） |
-| 测试 | `scripts/test_gk_measure_collect.py` | `scripts/` |
+| 测试 | `scripts/test_gk_measure_collect.py` · `scripts/test_gk_token_ledger.py` | `scripts/` |
 | 校验 | `python scripts/gk_mechanism_docs.py --check --id measure-collect` | 本闸自身 |
 <!-- GK-MECH:END id=measure-collect -->
