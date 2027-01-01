@@ -1,0 +1,51 @@
+{
+ "schema": "gk-claim-facts/1",
+ "note": "对外声明数字单一事实源：由 scripts/gk_claim_facts.py --write 从活文件复算；--check 逐键比对并扫描 README/SKILL 的「N 项」。retired 为 Q1 考古退役旧数字，禁引用。",
+ "recompute": "python3 scripts/gk_claim_facts.py --write",
+ "sources": {
+  "bench_invariants": "scripts/gk_bench_compare.py 的 _INV 阈值键数",
+  "bench_scenarios": "references/bench-baseline.json 的 scenario 总数",
+  "bench_suites": "references/bench-baseline.json 的套件数",
+  "cli_commands": "gatekeeper-cli.sh 中 ^_CMD_REG[ 注册行数",
+  "cli_lines": "gatekeeper-cli.sh 总行数",
+  "export_excluded": "references/oss-export-whitelist.json 四类排除项合计",
+  "intel_sources": "references/red-intel-sources.json 的 sources 条数",
+  "red_vectors": "references/red-vectors.json 的 vectors 条数",
+  "sdk_verbs": "schema/gk-sdk-1.json 的 verbs 键数",
+  "selfcheck_checks": "scripts/gk_self_check.py 中 ^def check_ 函数数"
+ },
+ "facts": {
+  "bench_invariants": 5,
+  "bench_scenarios": 42,
+  "bench_suites": 6,
+  "cli_commands": 53,
+  "cli_lines": 13499,
+  "export_excluded": 89,
+  "intel_sources": 25,
+  "red_vectors": 198,
+  "sdk_verbs": 19,
+  "selfcheck_checks": 46
+ },
+ "retired": [
+  {
+   "claim": "9.1 万行",
+   "status": "retired",
+   "reason": "旧时点口径且全仓行数随私有/导出面变化、无稳定单源；对外材料移除或改引用 cli_lines"
+  },
+  {
+   "claim": "Hook/Gate 113",
+   "status": "retired",
+   "reason": "仓内全历史 git log -S 查无单源（Q1 考古结论）"
+  },
+  {
+   "claim": "防伪造硬证据 23 项",
+   "status": "retired",
+   "reason": "早期时点计数（疑为 monitor --local 早期检查项），非现行事实"
+  },
+  {
+   "claim": "ECC 188",
+   "status": "retired",
+   "reason": "早期时点 ECC 总数（含 open/close），随并发合并持续变化，禁止当现事实"
+  }
+ ]
+}

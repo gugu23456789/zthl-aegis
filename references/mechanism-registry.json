@@ -81,10 +81,10 @@
         "scope": "comments-only"
       },
       "release-pipeline": {
-        "head": "c2548a66c2a01978c6a1391e33eb12a98f01fb59",
-        "at": "2026-12-31",
-        "reason": "入口小改：安装面派生排除隐藏目录 + 补 main docstring；基线场景集合与 bench.map 未变（机器可验）",
-        "prev": "1533c1abfc40cbfab3f5b4cae263003bf4dde6b0",
+        "head": "0fa572cc90bbb5880ac86f2a4fe9e6fd12fc66f2",
+        "at": "2027-01-01",
+        "reason": "入口小改：预检新增第27项 claim_facts + 对外声明数字单源（V2-T3）；基线场景集合与 bench.map 未变（机器可验）",
+        "prev": "c2548a66c2a01978c6a1391e33eb12a98f01fb59",
         "scope": "scenarios-unchanged"
       },
       "state-write-path": {
@@ -233,7 +233,8 @@
         "scripts/gk_release_notes.py",
         "scripts/gk_repo_index.py",
         "scripts/gk_list_registry.py",
-        "scripts/gk_install_surface.py"
+        "scripts/gk_install_surface.py",
+        "scripts/gk_claim_facts.py"
       ],
       "cli": [],
       "tests": [
@@ -241,7 +242,8 @@
         "scripts/test_gk_public_bridge.py",
         "scripts/test_gk_release_notes.py",
         "scripts/test_pack_release.py",
-        "scripts/test_install_uninstall.py"
+        "scripts/test_install_uninstall.py",
+        "scripts/test_gk_claim_facts.py"
       ]
     },
     {

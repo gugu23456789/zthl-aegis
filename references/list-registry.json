@@ -763,11 +763,11 @@
       "symbol": "<file>",
       "line": 1,
       "referenced_by": [
+        "scripts/gk_claim_facts.py",
         "scripts/gk_doc_align.py",
         "scripts/gk_docgen_facts.py",
         "scripts/gk_install_surface.py",
-        "scripts/gk_list_registry.py",
-        "scripts/gk_red_keyleak.py"
+        "scripts/gk_list_registry.py"
       ],
       "failure_mode": "fail-open（文件不可读 → 空排除面，不误伤）",
       "exported": true

@@ -1,9 +1,9 @@
 {
  "schema": "gk-oss-export-manifest/1",
  "note": "导出指纹：路径 + sha256（清单自排除）；tree_sha256 可离线重算复核公开 tag。",
- "source_commit": "5c0bb639d9d385e3a613c978feba0058513b23f3",
- "count": 1078,
- "tree_sha256": "c68cf09bd19f866c01fff17cf9a56e6475950a71e3e98930c18341d89bc1e087",
+ "source_commit": "c04a2d6eb8c45b7f281c72226857f980667b6dd4",
+ "count": 1081,
+ "tree_sha256": "73dedbd7bd436487998def682c5459423f8cfa00fb688f8d766370ae1621d77b",
  "files": [
   {
    "path": ".gitattributes",
@@ -55,7 +55,7 @@
   },
   {
    "path": "FILES.md",
-   "sha256": "f8eea3ffdb8d6337f494e70925a0ecd1a6a753fa0edad93bd9addc0bcd127e36"
+   "sha256": "32082af01aae86475d69b82e4323b5634fe68bf71b1872ad8f2bd680476dcc08"
   },
   {
    "path": "LICENSE",
@@ -578,6 +578,10 @@
    "sha256": "41fcf2579ee40c4e01f65814c20eaf57665b1e5c2f73aab96cd4dce8a65bd8fe"
   },
   {
+   "path": "references/claim-facts.json",
+   "sha256": "3481a0196623a09c1e486a86578a10a51a6685189f6a36d128a92d8883857f0b"
+  },
+  {
    "path": "references/cli-protocol.md",
    "sha256": "64f044beb5a98a16bbfaf734df362eb399eaef1cea47f0e5963104345d5dd879"
   },
@@ -599,7 +603,7 @@
   },
   {
    "path": "references/delivery-pipeline.md",
-   "sha256": "22654234113ac4d41c45ab603b90a7dfd6b31fb1518c6a51d2b0433806aa01aa"
+   "sha256": "e3da2aa55ae71b30d13589ae91c39f6dee1379cba2a12375c98eaf4164cbbd6d"
   },
   {
    "path": "references/doc-align-contracts.json",
@@ -631,11 +635,11 @@
   },
   {
    "path": "references/install-surface.json",
-   "sha256": "e4246c21a210fd1941af901950dcd385c4e096bea831daa2585defa081746e77"
+   "sha256": "0e238461ee7660a518cc5e505d5dff07be8178beda861d217c3491ca49e681cb"
   },
   {
    "path": "references/list-registry.json",
-   "sha256": "7a28ca79b42e97df3e3f856a46010bd9ec4b52214b554912346bb2d920c3f9ba"
+   "sha256": "26f2fd0859fa4fa6570cc997715603b3c1e203181545866a051d67f3b245bcb9"
   },
   {
    "path": "references/maintenance-selfcheck.md",
@@ -651,7 +655,7 @@
   },
   {
    "path": "references/mechanism-registry.json",
-   "sha256": "24fd6432d08597884ca2e5f194a890cbbebafafec8ff1ca4a58c1fec155cfd54"
+   "sha256": "dedbeec285118b037a829610ef61c20d15166e8ef4569cfcc551ff03aa2b65a2"
   },
   {
    "path": "references/meta-routing-protocol.md",
@@ -1222,6 +1226,10 @@
    "sha256": "1c5a3ee3b4db24ee151d0efcada17e43a0676bf43b46b2c16ccf5ca0c1fb842b"
   },
   {
+   "path": "scripts/gk_claim_facts.py",
+   "sha256": "7e5fb42e0b703a9a6675ef4c14bcdad6bb264808c554da270b4d82bd64af9943"
+  },
+  {
    "path": "scripts/gk_comment_scaffold.py",
    "sha256": "93eee8e4b574d761cd40b27daf7b46a919f30826b6afa5d48f467e4dda07da58"
   },
@@ -1755,7 +1763,7 @@
   },
   {
    "path": "scripts/gk_release_preflight.py",
-   "sha256": "f81c18a842928d952022a09a4109d9851018521f8260b4d50427428ec00003f4"
+   "sha256": "e0d33f4e752b264a0d71bcf500ad7800bebb32c14221dd8519e7c94690767c09"
   },
   {
    "path": "scripts/gk_repo_index.py",
@@ -2592,6 +2600,10 @@
   {
    "path": "scripts/test_gk_ci_security_lint.py",
    "sha256": "ece662015be13634f783a4c462b5e64c9eda100e47864b6ee865f41530874dd9"
+  },
+  {
+   "path": "scripts/test_gk_claim_facts.py",
+   "sha256": "5243e1c583c8183abf23294e3feeef0da531293774b7dd8ab8966ddc4d7b3065"
   },
   {
    "path": "scripts/test_gk_cli_crlf_strip.py",
@@ -3639,7 +3651,7 @@
   },
   {
    "path": "scripts/test_gk_release_preflight.py",
-   "sha256": "b1511f7627a0754db88de064fda8e45304a9a0e6d9d9f5ec7e2a8869d875b3d8"
+   "sha256": "74887e17822ae0f7ed2e3d9e88b5b9f72a0e0287f0e14faac5ecfae6a925b986"
   },
   {
    "path": "scripts/test_gk_relevance_ab.py",

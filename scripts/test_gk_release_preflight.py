@@ -551,3 +551,16 @@ class TestInstallSurface:
         monkeypatch.setattr(PF, "ROOT", tmp_path)
         r = PF.install_surface_check()
         assert r["status"] == "FAIL" and "不一致" in r["detail"], r
+
+
+class TestClaimFacts:
+    """claim_facts：对外声明数字清单与活文件不一致必判红（V2-T3）。"""
+
+    def test_detects_stale_value(self, tmp_path, monkeypatch):
+        """清单有值但源文件缺失/不可复算 ⟹ FAIL 并点名键。"""
+        (tmp_path / "references").mkdir(parents=True)
+        (tmp_path / "references" / "claim-facts.json").write_text(json.dumps(
+            {"schema": "gk-claim-facts/1", "facts": {"cli_commands": 999}}), encoding="utf-8")
+        monkeypatch.setattr(PF, "ROOT", tmp_path)
+        r = PF.claim_facts_check()
+        assert r["status"] == "FAIL" and "cli_commands" in r["detail"], r

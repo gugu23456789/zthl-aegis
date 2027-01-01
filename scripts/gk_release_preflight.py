@@ -8,7 +8,7 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
 `pack_release.py` 不认），且 publish 步要求的 `dist/PROVENANCE.json` 从未产出。
 本脚本把这些契约在**打包前**变成可执行判据（fail-loud），而不是等 CI 红。
 
-二十六项检查（全部确定性、零网络）
+二十七项检查（全部确定性、零网络）
 ================================
 1. `pack_contract`   workflow 中 `pack_release.py` 用到的 flag ⊆ 脚本 parser 支持的 flag；
 2. `pack_fixture`    用最小夹具真跑一次 `pack(... --source-*)`，断言 zip / manifest /
@@ -50,6 +50,8 @@ v0.9.6.8–v0.9.6.10 连续三版在 `pack` 步 argparse 退出 2（workflow 传
                      basename 必须由前序步骤实际产出（gk_bench_<suite>-<mode>.json 或重定向目标）。
 26. install_surface    安装/卸载 ↔ 导出面 回环核对（2026-12-31）：安装面清单新鲜 / dry-run 安装
                      结果与清单一致 / dry-run 卸载无残留。
+27. claim_facts       对外声明数字单一事实源（V2-T3，2027-01-01）：references/claim-facts.json 与活
+                     文件复算逐键一致，且 README/SKILL 中「N 项」的 N 均已登记（旧数字标 retired 禁引用）。
 用法：`python scripts/gk_release_preflight.py [--json] [--version vX.Y.Z]`；
 退出码 0 = 全绿，1 = 有失败。
 `oss_scrub.py export` 会在**导出树**内自动再跑一次（`--skip-preflight` 可显式跳过）。
@@ -1360,6 +1362,14 @@ def install_surface_check() -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def claim_facts_check() -> dict:
+    """claim_facts（第 27 项）：对外声明数字单源 ↔ 活文件一致，且对外文档「N 项」已登记。"""
+    sys.path.insert(0, _SCRIPTS)
+    import gk_claim_facts
+    ok, detail = gk_claim_facts.check(ROOT)
+    return {"id": "claim_facts", "status": "PASS" if ok else "FAIL", "detail": detail}
+
+
 def commit_message_check() -> dict:
     """commit 注释完整性/正确性（最近 20 个提交，禁用改动窗口外历史误伤）。"""
     if not _git_out(["rev-parse", "--is-inside-work-tree"]).strip():
@@ -1458,7 +1468,7 @@ def run_all(version: str = "") -> dict:
               public_head_match_check(), public_tag_registry_check(),
               zenodo_contract_check(), release_triangulation_check(version),
               bench_workflow_artifacts_check(), install_surface_check(),
-              commit_message_check(), paper_facts_check()]
+              claim_facts_check(), commit_message_check(), paper_facts_check()]
     # 2026-11-08：允许 SKIP（性能门在导出树/显式关闭时跳过）。FAIL 仍判红（fail-closed 不变）。
     # 2026-11-16：WARN 也放行 —— WARN 的语义就是「已确认可接受/环境能力不足」，若判红
     #   则依赖缺失（如 CI 无 PyYAML）会让整条预检恒红，WARN 与 PASS 的区分失去意义。

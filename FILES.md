@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1075 个文件。**
+**共 1078 个文件。**
 
 ## 索引生成物
 
@@ -178,6 +178,7 @@
 - [references/ci-checklist.json](references/ci-checklist.json) — JSON 数据
 - [references/ci-external-paths.json](references/ci-external-paths.json) — JSON 数据
 - [references/ci-pipeline-template.md](references/ci-pipeline-template.md) — CI 模板与发版门禁（含发版前三步）
+- [references/claim-facts.json](references/claim-facts.json) — JSON 数据
 - [references/cli-protocol.md](references/cli-protocol.md) — CLI Protocol — Gatekeeper Command Reference & PRM Monitor
 - [references/comment-integrity-baseline.json](references/comment-integrity-baseline.json) — JSON 数据
 - [references/comment-template.md](references/comment-template.md) — 注释模板与写作规格（COMMENT-TEMPLATE）
@@ -344,6 +345,7 @@
 - [scripts/gk_canary.py](scripts/gk_canary.py) — Python 模块
 - [scripts/gk_chain.py](scripts/gk_chain.py) — Python 模块
 - [scripts/gk_ci_security_lint.py](scripts/gk_ci_security_lint.py) — Python 模块
+- [scripts/gk_claim_facts.py](scripts/gk_claim_facts.py) — Python 模块
 - [scripts/gk_comment_scaffold.py](scripts/gk_comment_scaffold.py) — Python 模块
 - [scripts/gk_commit_identity.py](scripts/gk_commit_identity.py) — Python 模块
 - [scripts/gk_commit_size_guard.py](scripts/gk_commit_size_guard.py) — Python 模块
@@ -687,6 +689,7 @@
 - [scripts/test_gk_canary.py](scripts/test_gk_canary.py) — 自有仓诱饵面（gk_canary）—— 红先臂集（2026-11-11）。
 - [scripts/test_gk_chain.py](scripts/test_gk_chain.py) — Python 模块
 - [scripts/test_gk_ci_security_lint.py](scripts/test_gk_ci_security_lint.py) — test_gk_ci_security_lint.py — workflow 供应链/权限静态门。
+- [scripts/test_gk_claim_facts.py](scripts/test_gk_claim_facts.py) — Python 模块
 - [scripts/test_gk_cli_crlf_strip.py](scripts/test_gk_cli_crlf_strip.py) — 红先臂：plan-refinement 链的 id/字段捕获 CRLF 污染（Windows python print = \\r\\n）。
 - [scripts/test_gk_cli_friction_fixes.py](scripts/test_gk_cli_friction_fixes.py) — Python 模块
 - [scripts/test_gk_cli_skildir_guard.py](scripts/test_gk_cli_skildir_guard.py) — Python 模块
