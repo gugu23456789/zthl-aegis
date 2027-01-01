@@ -35,6 +35,10 @@ import os
 import subprocess
 import sys
 import time
+try:  # POSIX only（macOS/Windows 缺失时退化为 None，不阻断链）
+    import resource
+except Exception:  # noqa: BLE001
+    resource = None
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -217,6 +221,51 @@ def _subprocess_runner(argv, env, cwd):
     return cp.returncode, cp.stdout, cp.stderr
 
 
+def _child_usage():
+    """取 RUSAGE_CHILDREN 的 (CPU 秒累计, maxrss 原值)；平台不支持返回 None。"""
+    if resource is None:
+        return None
+    try:
+        ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return (float(ru.ru_utime) + float(ru.ru_stime), int(ru.ru_maxrss))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _chain_wall_path(env, cwd):
+    """解析链站 wall 旁挂日志路径；=0/无状态文件返回空串（不污染测试/无状态树）。"""
+    p = env.get("GK_CHAIN_WALL_LOG", "")
+    if p == "0":
+        return ""
+    if p:
+        return p
+    st = env.get("STATE_FILE") or ""
+    if not st:
+        cand = Path(cwd) / ".gatekeeper.state"
+        if cand.is_file():
+            st = str(cand)
+        else:
+            return ""
+    elif not os.path.exists(st):
+        return ""
+    return st + ".chain-wall.jsonl"
+
+
+def _append_chain_wall(env, cwd, rec, chain_name):
+    """把单站 wall 记录追加到旁挂 JSONL（薄埋点；写失败不阻断主流程）。"""
+    p = _chain_wall_path(env, cwd)
+    if not p:
+        return
+    row = {"ts": int(time.time()), "chain": chain_name, "node": rec.get("node"),
+           "wall_ms": rec.get("wall_ms"), "cpu_ms": rec.get("cpu_ms"),
+           "maxrss_kb": rec.get("maxrss_kb"), "rc": rec.get("rc"), "ok": rec.get("ok")}
+    try:
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def run_chain(name: str, steps: list, *, dry_run: bool = False, state: str = "",
               runner=None, skill_dir=None, echo=None) -> dict:
     """顺序驱动；任一步失败即停（不吞错、不重试、不跳过门禁）。"""
@@ -238,16 +287,24 @@ def run_chain(name: str, steps: list, *, dry_run: bool = False, state: str = "",
 
     for i, step in enumerate(steps, 1):
         argv = build_argv(step, dry_run=dry_run)
-        # 2027-01-01（T1a 链站 wall 薄埋点）：仅记录本步 subprocess 墙钟（毫秒，1 位小数）；
-        #   不参与判定、不改退出码；CLI 分发侧同名口径写入 <STATE_FILE>.cli-wall.jsonl。
+        # 2027-01-01（T1a 链站 wall 薄埋点）：记录本步 subprocess 墙钟 + CPU/RSS 高水位；
+        #   不参与判定、不改退出码；默认追加 <STATE_FILE>.chain-wall.jsonl（GK_CHAIN_WALL_LOG 覆盖/0 关）。
+        _usage0 = _child_usage()
         _wall_t0 = time.perf_counter()
         rc, out, err = runner(argv, env, cwd)
         _wall_ms = round((time.perf_counter() - _wall_t0) * 1000.0, 1)
+        _usage1 = _child_usage()
+        if _usage0 is not None and _usage1 is not None:
+            _cpu_ms = round((_usage1[0] - _usage0[0]) * 1000.0, 1)
+            _maxrss = _usage1[1]
+        else:
+            _cpu_ms, _maxrss = None, None
         parsed = extract_last_json(out or "")
         ok = _result_ok(rc, parsed)
         rec = {"node": step.node, "argv": argv, "ok": ok, "rc": rc,
-               "wall_ms": _wall_ms,
+               "wall_ms": _wall_ms, "cpu_ms": _cpu_ms, "maxrss_kb": _maxrss,
                "result": parsed if parsed is not None else (out or "").strip()[-800:]}
+        _append_chain_wall(env, cwd, rec, name)
         if parsed is None:
             rec["error"] = "NON_JSON_OUTPUT"
             if err:

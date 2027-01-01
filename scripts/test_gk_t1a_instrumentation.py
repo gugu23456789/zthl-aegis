@@ -60,7 +60,7 @@ def test_stage_env_passed_to_subagent_and_wall_logged(tmp_path):
     assert wall.exists(), "CLI 分发未写 wall 日志"
     rows = [json.loads(ln) for ln in wall.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert rows and any(x.get("cmd") == "monitor" and isinstance(x.get("wall_ms"), int)
-                        for x in rows), rows
+                        and x.get("stage") == "ECO-VERIFY" for x in rows), rows
 
 
 def test_cli_wall_can_be_disabled(tmp_path):

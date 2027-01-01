@@ -3,7 +3,7 @@
 > 生成器：`scripts/gk_repo_index.py --write`；漂移由 `gk_release_preflight.py` 的 `repo_index` 项守。
 > 用途：**移动端**（GitHub App 没有 “Go to file”）与抓取工具一次拿到全量路径；点路径直达文件。
 
-**共 1081 个文件。**
+**共 1083 个文件。**
 
 ## 索引生成物
 
@@ -523,6 +523,7 @@
 - [scripts/gk_tri_consistency.py](scripts/gk_tri_consistency.py) — gk_tri_consistency.py — 三面一致性闸（plan ↔ family ↔ finding_arms）。
 - [scripts/gk_turn_cache.py](scripts/gk_turn_cache.py) — Python 模块
 - [scripts/gk_views.py](scripts/gk_views.py) — Python 模块
+- [scripts/gk_wall_profile.py](scripts/gk_wall_profile.py) — Python 模块
 - [scripts/gk_watch.py](scripts/gk_watch.py) — Python 模块
 - [scripts/gk_watchdog.py](scripts/gk_watchdog.py) — Python 模块
 - [scripts/gk_web_pyramid_sim.py](scripts/gk_web_pyramid_sim.py) — Python 模块
@@ -1048,6 +1049,7 @@
 - [scripts/test_gk_two_legs.py](scripts/test_gk_two_legs.py) — Python 模块
 - [scripts/test_gk_unreconciled_debt_visibility.py](scripts/test_gk_unreconciled_debt_visibility.py) — Python 模块
 - [scripts/test_gk_views.py](scripts/test_gk_views.py) — test_gk_views.py — B9b 红先（2026-10-27，锚 RED-MIGRATE-INLINE）
+- [scripts/test_gk_wall_profile.py](scripts/test_gk_wall_profile.py) — Python 模块
 - [scripts/test_gk_watch.py](scripts/test_gk_watch.py) — Python 模块
 - [scripts/test_gk_watch_gate.py](scripts/test_gk_watch_gate.py) — Python 模块
 - [scripts/test_gk_watchdog.py](scripts/test_gk_watchdog.py) — Python 模块

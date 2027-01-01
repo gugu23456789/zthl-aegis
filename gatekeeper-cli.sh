@@ -13434,20 +13434,38 @@ _gk_wall_ms() {
   case "$_v" in ''|*[!0-9]*) _v=0 ;; esac
   printf '%s' "$_v"
 }
+_gk_state_stage() {
+  # 纯 bash 读 state 前 96 行的顶层 "stage"（零子进程；state 是 pretty JSON，stage 在前 3 行）。
+  local _sf="${1:-}" _line _n=0
+  [ -f "$_sf" ] || { printf ''; return 0; }
+  while IFS= read -r _line; do
+    _n=$(( _n + 1 ))
+    if [[ "$_line" =~ \"stage\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+      printf '%s' "${BASH_REMATCH[1]}"; return 0
+    fi
+    [ "$_n" -ge 96 ] && break
+  done < "$_sf" 2>/dev/null || true
+  printf ''
+}
 _gk_cli_wall_log() {
-  local _cmd="${1:-}" _tgt="${2:-}" _ms="${3:-0}" _rc="${4:-0}"
+  local _cmd="${1:-}" _tgt="${2:-}" _ms="${3:-0}" _rc="${4:-0}" _stage=""
   [ "${GK_CLI_WALL_LOG:-1}" = "0" ] && return 0
   local _p="${GK_CLI_WALL_LOG:-}"
   if [ -z "$_p" ]; then
     [ -n "${STATE_FILE:-}" ] && [ -f "${STATE_FILE:-}" ] || return 0
     _p="${STATE_FILE}.cli-wall.jsonl"
   fi
+  if [ -n "${STATE_FILE:-}" ] && [ -f "${STATE_FILE:-}" ]; then
+    _stage=$(_gk_state_stage "$STATE_FILE")
+  fi
   _cmd="${_cmd//[\"\\]/}"
   _tgt="${_tgt//[\"\\]/}"
+  _stage="${_stage//[\"\\]/}"
   [ "${#_tgt}" -gt 60 ] && _tgt="${_tgt:0:60}"
+  [ "${#_stage}" -gt 40 ] && _stage="${_stage:0:40}"
   _ms="${_ms//[!0-9-]/}"; [ -n "$_ms" ] || _ms=0
-  printf '{"ts":%s,"cmd":"%s","target":"%s","wall_ms":%s,"exit":%s}\n' \
-    "${EPOCHSECONDS:-$(date +%s)}" "$_cmd" "$_tgt" "$_ms" "$_rc" >> "$_p" 2>/dev/null || true
+  printf '{"ts":%s,"stage":"%s","cmd":"%s","target":"%s","wall_ms":%s,"exit":%s}\n' \
+    "${EPOCHSECONDS:-$(date +%s)}" "$_stage" "$_cmd" "$_tgt" "$_ms" "$_rc" >> "$_p" 2>/dev/null || true
   return 0
 }
 _bill_args="$*"
@@ -13514,7 +13532,7 @@ esac
 _gk_wall_t0=$(_gk_wall_ms)
 _dispatch "$cmd" "$@"
 _bill_rc=$?
-_gk_cli_wall_log "$cmd" "${2:-}" "$(( $(_gk_wall_ms) - _gk_wall_t0 ))" "$_bill_rc"
+_gk_cli_wall_log "$cmd" "${1:-}" "$(( $(_gk_wall_ms) - _gk_wall_t0 ))" "$_bill_rc"
 if [ -n "$_bill_b0" ]; then
   _bill_b1=$(_budget_snap)
   read -r _bill_d0 _bill_u0 _bill_r0 <<<"$_bill_b0" || true

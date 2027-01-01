@@ -579,12 +579,14 @@
       "doc": "references/measure.md",
       "entrypoints": [
         "scripts/gk_measure_collect.py",
-        "scripts/gk_token_ledger.py"
+        "scripts/gk_token_ledger.py",
+        "scripts/gk_wall_profile.py"
       ],
       "cli": [],
       "tests": [
         "scripts/test_gk_measure_collect.py",
-        "scripts/test_gk_token_ledger.py"
+        "scripts/test_gk_token_ledger.py",
+        "scripts/test_gk_wall_profile.py"
       ],
       "origin": "auto"
     },

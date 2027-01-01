@@ -1,7 +1,7 @@
 {
  "schema": "gk-install-surface/1",
  "note": "安装面清单：导出面 minus install_exclude（单一来源）；install.sh 按本单执行，uninstall 按 .spz-manifest 反删。",
- "count": 1023,
+ "count": 1025,
  "files": [
   "LICENSE",
   "SKILL.md",
@@ -425,6 +425,7 @@
   "scripts/gk_tri_consistency.py",
   "scripts/gk_turn_cache.py",
   "scripts/gk_views.py",
+  "scripts/gk_wall_profile.py",
   "scripts/gk_watch.py",
   "scripts/gk_watchdog.py",
   "scripts/gk_web_pyramid_sim.py",
@@ -950,6 +951,7 @@
   "scripts/test_gk_two_legs.py",
   "scripts/test_gk_unreconciled_debt_visibility.py",
   "scripts/test_gk_views.py",
+  "scripts/test_gk_wall_profile.py",
   "scripts/test_gk_watch.py",
   "scripts/test_gk_watch_gate.py",
   "scripts/test_gk_watchdog.py",
